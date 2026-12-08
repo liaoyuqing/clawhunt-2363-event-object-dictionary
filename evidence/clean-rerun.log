@@ -1,14 +1,11 @@
-# 干净副本复跑记录（clawhunt-2363-event-object-dictionary）
-#
-# 复跑方式：把仓库工作树复制到一个空目录（robocopy /E，排除 .git、__pycache__、.pytest_cache、*.pyc），
-# 在副本目录里执行同一条一键复跑命令 python scripts/run_all.py（带 PG16_URL），
-# 并设 PYTHONNOUSERSITE=1，确保不依赖源目录的本地缓存与已装包状态。
-#
-# 结果：8/8 步全部 PASS；13/13 个导出物与源目录 sha256 逐字节一致（比对脚本见 REVIEW.md）。
-# 本文件正文即副本目录内真实产生的 run-all 日志（run-all-20261208T042035Z.log），仅清洗了本机绝对路径。
-#==============================================================================
+# clean 复跑记录 clawhunt-2363-event-object-dictionary
+# 方式：robocopy /E 把工作树复制到空目录（排除 .git / __pycache__ / .pytest_cache / *.pyc），
+#       副本内无任何本地缓存与已装包痕迹；PYTHONNOUSERSITE=1 后执行 python scripts/run_all.py。
+# 结果：8/8 全部 PASS；5 个 export/ 生成物 + 8 份 docs/ 生成文档共 13 个产物，与源目录逐文件 sha256 比对 13/13 全等。
+# 说明：副本无 .git，故第 8/8 步自动走白名单回退模式（扫描 30 个文本文件）。
+# 以下为副本内真实产生的日志原文（本机路径已清洗）：
 # 一键复跑日志 clawhunt-2363-event-object-dictionary
-# UTC 时间：2026-12-08T04:20:35.109763+00:00
+# UTC 时间：2026-12-08T06:10:16.728738+00:00
 # Python：3.11.9 (tags/v3.11.9:de54cf5, Apr  2 2024, 10:12:12) [MSC v.1938 64 bit (AMD64)]
 
 ##############################################################################
@@ -21,12 +18,12 @@ configfile: pytest.ini
 testpaths: tests
 plugins: hypothesis-6.170.27, asyncio-1.5.0, cov-6.0.0, html-4.2.0, metadata-3.1.1, playwright-0.10.0, timeout-2.3.1, xdist-3.6.1, schemathesis-4.35.0, anyio-4.15.1, hydra-core-1.3.2, typeguard-4.5.2
 asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
-collected 65 items
+collected 67 items
 
-tests\test_event_dictionary.py ......................................... [ 63%]
-........................                                                 [100%]
+tests\test_event_dictionary.py ......................................... [ 61%]
+..........................                                               [100%]
 
-============================= 65 passed in 0.25s ==============================
+============================= 67 passed in 0.25s ==============================
 
 ##############################################################################
 # 步骤 2/8 生成导出物 -> PASS
@@ -72,12 +69,12 @@ tests\test_event_dictionary.py ......................................... [ 63%]
   extensions: plpgsql 1.0, vector 0.8.7
 [pg16] 清理环境（幂等）：
   本次随机临时角色：
-    compute_writer = event_compute_writer_5f523e05
-    app_role       = event_app_role_5f523e05
-    app_login      = event_app_login_5f523e05
+    compute_writer = event_compute_writer_fcd29e37
+    app_role       = event_app_role_fcd29e37
+    app_login      = event_app_login_fcd29e37
 [pg16] 建表（字典生成的 DDL，含触发器/最小授权；DDL 幂等创建 cw/app）：
   DDL 执行成功（角色 + 表 + 索引 + 触发器 + 授权）
-[pg16] 已创建应用登录角色 event_app_login_5f523e05，并 GRANT event_app_role_5f523e05 TO event_app_login_5f523e05（不授予 event_compute_writer_5f523e05）
+[pg16] 已创建应用登录角色 event_app_login_fcd29e37，并 GRANT event_app_role_fcd29e37 TO event_app_login_fcd29e37（不授予 event_compute_writer_fcd29e37）
 [pg16] 授权模型不变量断言（应用侧不得是计算角色成员）：
   app_role 是 compute_writer 成员？ False（期望 False）
   app_login 对 compute_writer 有 USAGE？ False（期望 False）
@@ -94,12 +91,12 @@ tests\test_event_dictionary.py ......................................... [ 63%]
   [OK] 应用角色在旧开关为 on 时写 post_event_opportunity_count 被拒绝：system_computed field is read-only: attended_count, onsite_match_request_count, post_event_opportunity_count
 [pg16] [负向-自提权] 应用登录角色先 SET ROLE 应用角色（成员，允许），
   再尝试 SET ROLE 计算角色（非成员，应被拒）：
-  SESSION AUTHORIZATION 后 session_user = event_app_login_5f523e05
+  SESSION AUTHORIZATION 后 session_user = event_app_login_fcd29e37
   [OK] 应用登录角色 SET ROLE 应用角色（合法继承） 成功
-  SET ROLE 应用角色后 current_user = event_app_role_5f523e05
-  [OK] 应用角色 SET ROLE 计算角色（自提权） 被拒绝：permission denied to set role "event_compute_writer_5f523e05"
+  SET ROLE 应用角色后 current_user = event_app_role_fcd29e37
+  [OK] 应用角色 SET ROLE 计算角色（自提权） 被拒绝：permission denied to set role "event_compute_writer_fcd29e37"
   当前有效角色对计算角色的 USAGE = False（期望 False）
-[pg16] [正向] SET ROLE event_compute_writer_5f523e05 后写计算列：
+[pg16] [正向] SET ROLE event_compute_writer_fcd29e37 后写计算列：
   [OK] 计算角色写三个计算列 成功
   写入后读回：attended=86 match=34 opportunity=12
 [pg16] [正向] 应用角色写业务字段 title：
@@ -138,6 +135,6 @@ tests\test_event_dictionary.py ......................................... [ 63%]
 ##############################################################################
 # 步骤 8/8 禁词扫描 -> PASS
 ##############################################################################
-未命中任何禁词（扫描 36 个文本文件）
+未命中任何禁词（扫描 30 个文本文件；模式：白名单回退（无 .git））
 
 # 总体结果：PASS
