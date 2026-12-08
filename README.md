@@ -59,10 +59,12 @@ make all          # GNU make（装了 make 即可）
 1. **1/8 单元测试**：`python -m pytest -v` —— 逐条验收标准的用例；
 2. **2/8 生成导出物**：`python scripts/gen_all.py` —— 字典 → JSON / CSV / MD / SQL；
 3. **3/8 导出物一致性**：`python scripts/gen_all.py --check` —— 用 `read_bytes()` 与期望字节比对，磁盘上的导出物必须与字典当前状态**逐字节一致**（CRLF 会被判为不一致，见下节「行尾与跨平台字节可复现」）；
-4. **4/8 数据库层验证**（可选，需 `PG16_URL`，**必须指向专用空库**）：依次跑三个脚本——
+4. **4/8 数据库层验证**（可选，需 `PG16_URL`，**必须指向专用空库**）：依次跑四个脚本——
    `pg16_verify.py` 验证计算列强制点、`pg16_fault_cleanup.py` 用「只能建角色、不能建表」的
-   临时身份**故意制造一次真实失败**证明异常路径零残留、`pg16_safety_cases.py` 证明脚本
-   **不会删除不属于它的对象**（预置同名表必须原样保留、中止路径零 DDL）；三者都通过本步才算 `PASS`；
+   临时身份**故意制造一次真实失败**证明异常路径零残留、`pg16_safety_cases.py` 证明安全负向
+   脚本自己也不会删除陌生对象（既有同名表只做快照比对、中止路径零 DDL）、
+   `pg16_preexisting_guard.py` 用**独立连接**预置两张表并在跑完后逐行比对（排除自证）；
+   四者都通过本步才算 `PASS`；
 5. **5/8 渲染 HTML 预览页**（出图用）；
 6. **6/8 无头浏览器出图并校验 PNG**（需 Edge/Chrome + Pillow）；
 7. **7/8 逐条 AC 对照日志**；
@@ -147,14 +149,15 @@ src/event_dict/
   sql.py         由字典生成 PostgreSQL DDL（含计算列只读触发器）
   exporter.py    导出 JSON / Markdown / CSV
 tests/
-  test_event_dictionary.py   79 个用例，按 AC1 / AC2 / AC3 / 边界分组命名
+  test_event_dictionary.py   84 个用例，按 AC1 / AC2 / AC3 / 边界分组命名
 scripts/
   run_all.py        一键复跑入口
   gen_all.py        生成导出物 + 一致性校验
   gen_ac_states.py  生成逐条 AC 对照日志
   pg16_verify.py    PostgreSQL 16 数据库层验证（含异常路径 finally 清理与残留检查）
   pg16_fault_cleanup.py  负向验证：中途失败后是否零残留（半权身份制造真实失败）
-  pg16_safety_cases.py   安全负向用例：既有同名表保留 / 中止路径零 DDL（缺 PG16_URL 显式 SKIP）
+  pg16_safety_cases.py   安全负向用例：既有表快照比对 / 中止路径零 DDL（缺 PG16_URL 显式 SKIP）
+  pg16_preexisting_guard.py  独立预置两张表后跑验证脚本，逐行比对证明既有对象未被碰过
 .gitattributes      行尾固定 LF、二进制声明（跨平台字节可复现的前提）
 export/             生成物：JSON / CSV / MD / SQL
 docs/               生成物：枚举、计算字段清单、规则、约束、对接点
@@ -246,14 +249,19 @@ owner_module、notes。字典完整性自检（`check_dictionary_integrity()`）
   清理统一放在 `finally`，**只有真正创建过才发 `DROP`**；URL 校验或版本闸门失败的中止路径
   因此是零 DDL（既不建也不删）。角色名可能仍是 `None` 时一律跳过；清理后立刻查 `pg_roles`
   打印残留结论。清理自身出错只记日志，不掩盖原始失败。
-- **不删除不属于自己的对象（本轮修复）**：旧版对固定表名 `event_dict_verify_event` 无条件
-  `DROP TABLE IF EXISTS`，若评审把它指向自己的库、而该库已有同名表，会静默删掉别人的表。
-  现在表名随机 + `to_regclass` 预检 + `created` 标记三重保证：**遇到既有同名表直接报错退出，
-  数据原样保留**。`scripts/pg16_safety_cases.py` 用真实库复跑这条保证：预置同名表并插入两行
-  可辨认数据 → 断言脚本非 0 退出、表仍在、行数与内容一字不差；另预置旧固定名表，
-  证明正常跑一遍也不会碰它；还有一条用假的 `psycopg` 触发版本闸门，断言 SQL 序列里只有
-  `show server_version_num` 与 `select version()`，**没有任何 DDL/DCL**。
+- **所有脚本（含安全负向脚本）都只创建并只清理自建对象**：`pg16_verify.py`、
+  `pg16_fault_cleanup.py`、`pg16_safety_cases.py`、`pg16_preexisting_guard.py` 一律遵守
+  「随机名 + 预检 + `created` 标记」。**既有同名对象走快照比对**：`pg16_safety_cases.py` 若发现
+  旧固定名 `event_dict_verify_event` 已存在，就一行 DDL 都不发，把全表内容存基线，跑完验证脚本
+  后逐行比对必须一字不差；不存在时才自建夹具，结束时只删自建。用例 A 的夹具后缀也改成随机 +
+  `to_regclass` 预检，三次都撞则报错退出，**不删任何既有表**。临时 wrapper 写在系统临时目录，
+  异常中断也不会污染受版本控制的 `scripts/`。用例 B 用假的 `psycopg` 触发版本闸门，断言 SQL
+  序列里只有 `show server_version_num` 与 `select version()`，**没有任何 DDL/DCL**。
   输出见 `docs/checks/pg16-safety-cases.log`。
+- **独立预置（排除自证）**：`scripts/pg16_preexisting_guard.py` 用独立连接预置旧固定名表与
+  一张随机名表、各写两行可辨认数据，记录基线后以子进程运行 `pg16_verify.py`，再断言两表仍在、
+  行数与内容一字不差，最后只删除自己预置的表。它与被测脚本不共享夹具与断言，输出见
+  `docs/checks/pg16-preexisting-guard.log`。
 - **负向自证**：`scripts/pg16_fault_cleanup.py` 建一个「能建角色、不能建表」的临时登录身份，
   用它跑 `pg16_verify.py` 制造真实失败，再用管理员连接统计三个前缀的残留角色，期望 0。
 - **信任边界**：跑数据库验证的账号需要 `superuser` 或 `CREATEROLE`，属运维前提；
@@ -301,14 +309,15 @@ src/event_dict/
   sql.py         由字典生成 PostgreSQL DDL（含计算列只读触发器）
   exporter.py    导出 JSON / Markdown / CSV
 tests/
-  test_event_dictionary.py   79 个用例，按 AC1 / AC2 / AC3 / 边界分组命名
+  test_event_dictionary.py   84 个用例，按 AC1 / AC2 / AC3 / 边界分组命名
 scripts/
   run_all.py        一键复跑入口
   gen_all.py        生成导出物 + 一致性校验
   gen_ac_states.py  生成逐条 AC 对照日志
   pg16_verify.py    PostgreSQL 16 数据库层验证（表名/角色名均随机，只清理本次自建）
   pg16_fault_cleanup.py   异常路径负向验证：中途失败后是否零残留
-  pg16_safety_cases.py    脚本自身安全负向用例：既有同名表保留 / 中止路径零 DDL
+  pg16_safety_cases.py    脚本自身安全负向用例：既有表快照比对 / 中止路径零 DDL
+  pg16_preexisting_guard.py  独立预置对象的保护验证：跑完后两表行数与内容一字不差
 export/             生成物：JSON / CSV / MD / SQL
 docs/               生成物：枚举、计算字段清单、规则、约束、对接点
 docs/checks/        证据：复跑日志、逐条 AC 对照日志

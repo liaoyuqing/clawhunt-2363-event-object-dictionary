@@ -1,19 +1,26 @@
 [fault] 起始基线：以 event_dict_verify_event 开头的表 0 个（不删除任何既有表）
 [fault] 起始状态：三个前缀的残留角色 0 个
-[fault] 已建临时登录角色 event_neg_runner_061e1d56（LOGIN + CREATEROLE，无建表权；口令随机且不回显）
+[fault] 已建临时登录角色 event_neg_runner_b3ef8803（LOGIN + CREATEROLE，无建表权；口令随机且不回显；created=True）
 [fault] 以该角色运行 pg16_verify.py（预期在建表 DDL 处失败）：
-    | [pg16] PG16_URL 形态校验通过：postgresql://event_neg_runner_061e1d56:***@<db-host>:<db-port>/<db-name>
+    | [pg16] PG16_URL 形态校验通过：postgresql://event_neg_runner_b3ef8803:***@<db-host>:<db-port>/<db-name>
     | [pg16] 版本与扩展：
-    |   PostgreSQL 16.16 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 12.3.0 20230508 (Anolis OS 12.3.0-15), 64-bit
+    |   PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
     |   server_version_num = 160016
-    |   extensions: plpgsql 1.0, vector 0.8.7
+    |   extensions: plpgsql 1.0
     | [pg16] 选择本次随机临时对象名（只探测，不清理任何既有对象）：
+    |     table = event_dict_verify_event_53e2aee7
+    |   本次随机临时角色：
+    |     compute_writer = event_compute_writer_c4cf60f5
+    |     app_role       = event_app_role_c4cf60f5
+    |     app_login      = event_app_login_c4cf60f5
+    | [pg16] 建表（字典生成的 DDL，含触发器/最小授权；DDL 幂等创建 cw/app）：
     | [pg16] FAIL：数据库层执行失败：permission denied for schema public
-    | [pg16] 清理：本次未创建测试表，未发任何 DROP
-    | [pg16] 残留检查：本次未创建临时角色（零残留）
+    | [pg16] 清理：DROP TABLE IF EXISTS event_dict_verify_event_53e2aee7（本次自建）
+    | [pg16] 清理：已删除临时角色 event_compute_writer_c4cf60f5, event_app_role_c4cf60f5, event_app_login_c4cf60f5（REVOKE 后再 DROP）
+    | [pg16] 残留检查：pg_roles 中已无这三个角色（零残留）
 [fault] 子进程退出码 = 1（期望非 0）
 [fault] 失败后的残留检查：
     SELECT rolname FROM pg_roles WHERE rolname LIKE 'event_compute_writer_%' 等三个前缀 -> 0 个（期望 0）
     以 event_dict_verify_event 开头的表新增 0 个（期望 0；基线 0 个原样保留）
 [fault] PASS：真实失败已被触发，且异常路径清理干净（角色与表均零残留）
-[fault] 已删除本脚本的临时登录角色 event_neg_runner_061e1d56
+[fault] 已删除本脚本的临时登录角色（本次自建，created=True）

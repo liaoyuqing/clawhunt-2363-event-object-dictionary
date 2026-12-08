@@ -62,6 +62,17 @@ def _subprocess_url(admin_url: str, role: str, password: str) -> str:
     return urlunsplit((parts.scheme, netloc, parts.path, parts.query, ""))
 
 
+def _pick_runner(cur):
+    """选一个未被占用的随机 runner 名：撞名只换后缀重试，绝不删除既有角色。"""
+    for _attempt in range(3):
+        name = "event_neg_runner_" + secrets.token_hex(4)
+        cur.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (name,))
+        if cur.fetchone() is None:
+            return name
+        log("[fault] 候选 runner 名已被占用：%s —— 不删除既有角色，换下一个随机后缀" % name)
+    raise RuntimeError("连续三次生成的 runner 名均已被占用，放弃（未删除任何角色）")
+
+
 def main() -> int:
     url = os.environ.get("PG16_URL", "").strip()
     if not url:
@@ -77,8 +88,9 @@ def main() -> int:
         log("[fault] 未安装 psycopg，跳过（退出码 2 = SKIP）")
         return 2
 
-    runner = "event_neg_runner_" + secrets.token_hex(4)
+    runner = None
     runner_pwd = secrets.token_urlsafe(18)
+    runner_created = False
     conn = None
     rc = 1
     try:
@@ -87,9 +99,7 @@ def main() -> int:
             base_tables = _prefix_tables(cur)
             log("[fault] 起始基线：以 %s 开头的表 %d 个（不删除任何既有表）"
                 % (TABLE_PREFIX, len(base_tables)))
-            cur.execute("SELECT rolname FROM pg_roles WHERE rolname LIKE %s", (runner,))
-            if cur.fetchone():
-                cur.execute("DROP ROLE IF EXISTS " + runner)
+            runner = _pick_runner(cur)
             before = _residue(cur)
             log("[fault] 起始状态：三个前缀的残留角色 %d 个" % len(before))
             if before:
@@ -98,7 +108,8 @@ def main() -> int:
 
             # 刻意造的「半权」身份：能建角色（所以临时角色会被创建），但不能建表
             cur.execute("CREATE ROLE %s LOGIN CREATEROLE PASSWORD %s" % (runner, _lit(cur, runner_pwd)))
-            log("[fault] 已建临时登录角色 %s（LOGIN + CREATEROLE，无建表权；口令随机且不回显）" % runner)
+            runner_created = True
+            log("[fault] 已建临时登录角色 %s（LOGIN + CREATEROLE，无建表权；口令随机且不回显；created=True）" % runner)
 
         child_url = _subprocess_url(url, runner, runner_pwd)
         env = dict(os.environ)
@@ -154,8 +165,11 @@ def main() -> int:
                 import psycopg as _pg
                 admin = _pg.connect(url, autocommit=True)
                 with admin.cursor() as cur2:
-                    cur2.execute("DROP ROLE IF EXISTS " + runner)
-                    log("[fault] 已删除本脚本的临时登录角色 %s" % runner)
+                    if runner_created and runner:
+                        cur2.execute("DROP ROLE IF EXISTS " + runner)
+                        log("[fault] 已删除本脚本的临时登录角色（本次自建，created=True）")
+                    else:
+                        log("[fault] 本次未创建临时登录角色，未发任何 DROP ROLE")
                 admin.close()
             except Exception as exc:  # noqa: BLE001
                 log("[fault] 删除临时登录角色失败：%s" % _first_line(exc))

@@ -1,24 +1,24 @@
 [pg16] PG16_URL 形态校验通过：postgresql://<db-user>:***@<db-host>:<db-port>/<db-name>
 [pg16] 版本与扩展：
-  PostgreSQL 16.16 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 12.3.0 20230508 (Anolis OS 12.3.0-15), 64-bit
+  PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
   server_version_num = 160016
-  extensions: plpgsql 1.0, vector 0.8.7
+  extensions: plpgsql 1.0
 [pg16] 选择本次随机临时对象名（只探测，不清理任何既有对象）：
-    table = event_dict_verify_event_1b990eb2
+    table = event_dict_verify_event_4ef56e07
   本次随机临时角色：
-    compute_writer = event_compute_writer_640cf0cf
-    app_role       = event_app_role_640cf0cf
-    app_login      = event_app_login_640cf0cf
+    compute_writer = event_compute_writer_bfe8edd3
+    app_role       = event_app_role_bfe8edd3
+    app_login      = event_app_login_bfe8edd3
 [pg16] 建表（字典生成的 DDL，含触发器/最小授权；DDL 幂等创建 cw/app）：
   DDL 执行成功（角色 + 表 + 索引 + 触发器 + 授权）
-[pg16] 已创建应用登录角色 event_app_login_640cf0cf，并 GRANT event_app_role_640cf0cf TO event_app_login_640cf0cf（不授予 event_compute_writer_640cf0cf）
+[pg16] 已创建应用登录角色 event_app_login_bfe8edd3，并 GRANT event_app_role_bfe8edd3 TO event_app_login_bfe8edd3（不授予 event_compute_writer_bfe8edd3）
 [pg16] 授权模型不变量断言（应用侧不得是计算角色成员）：
   app_role 是 compute_writer 成员？ False（期望 False）
   app_login 对 compute_writer 有 USAGE？ False（期望 False）
 [pg16] 插入一条测试活动（超级用户写入，触发器对超管放行）：
   INSERT 成功
 [pg16] [负向-列权限层] 应用角色直接 UPDATE 计算列：
-  [OK] 应用角色裸写 attended_count 被拒绝：permission denied for table event_dict_verify_event_1b990eb2
+  [OK] 应用角色裸写 attended_count 被拒绝：permission denied for table event_dict_verify_event_4ef56e07
 [pg16] [负向-触发器层] 模拟最坏误配：先给应用角色临时授予计算列 UPDATE，
   再由应用角色 SET event.allow_computed_write = 'on'（旧版开关）后写计算列：
   已临时授予应用角色计算列 UPDATE（此刻唯一的防线就是触发器）
@@ -28,21 +28,21 @@
   [OK] 应用角色在旧开关为 on 时写 post_event_opportunity_count 被拒绝：system_computed field is read-only: attended_count, onsite_match_request_count, post_event_opportunity_count
 [pg16] [负向-自提权] 应用登录角色先 SET ROLE 应用角色（成员，允许），
   再尝试 SET ROLE 计算角色（非成员，应被拒）：
-  SESSION AUTHORIZATION 后 session_user = event_app_login_640cf0cf
+  SESSION AUTHORIZATION 后 session_user = event_app_login_bfe8edd3
   [OK] 应用登录角色 SET ROLE 应用角色（合法继承） 成功
-  SET ROLE 应用角色后 current_user = event_app_role_640cf0cf
-  [OK] 应用角色 SET ROLE 计算角色（自提权） 被拒绝：permission denied to set role "event_compute_writer_640cf0cf"
+  SET ROLE 应用角色后 current_user = event_app_role_bfe8edd3
+  [OK] 应用角色 SET ROLE 计算角色（自提权） 被拒绝：permission denied to set role "event_compute_writer_bfe8edd3"
   当前有效角色对计算角色的 USAGE = False（期望 False）
-[pg16] [正向] SET ROLE event_compute_writer_640cf0cf 后写计算列：
+[pg16] [正向] SET ROLE event_compute_writer_bfe8edd3 后写计算列：
   [OK] 计算角色写三个计算列 成功
   写入后读回：attended=86 match=34 opportunity=12
 [pg16] [正向] 应用角色写业务字段 title：
   [OK] 应用角色写业务字段 title 成功
 [pg16] [负向] 非法枚举被 CHECK 约束拒绝：
-  [OK] 非法状态 被拒绝：new row for relation "event_dict_verify_event_1b990eb2" violates check constraint "ck_event_dict_verify_event_1b990eb2_status_enum"
-  [OK] 非法类型 被拒绝：new row for relation "event_dict_verify_event_1b990eb2" violates check constraint "ck_event_dict_verify_event_1b990eb2_type_enum"
+  [OK] 非法状态 被拒绝：new row for relation "event_dict_verify_event_4ef56e07" violates check constraint "ck_event_dict_verify_event_4ef56e07_status_enum"
+  [OK] 非法类型 被拒绝：new row for relation "event_dict_verify_event_4ef56e07" violates check constraint "ck_event_dict_verify_event_4ef56e07_type_enum"
 [pg16] 清理交由 finally 统一执行（正常与异常同一条路径，幂等）
-[pg16] 清理：DROP TABLE IF EXISTS event_dict_verify_event_1b990eb2（本次自建）
-[pg16] 清理：已删除临时角色 event_compute_writer_640cf0cf, event_app_role_640cf0cf, event_app_login_640cf0cf（REVOKE 后再 DROP）
+[pg16] 清理：DROP TABLE IF EXISTS event_dict_verify_event_4ef56e07（本次自建）
+[pg16] 清理：已删除临时角色 event_compute_writer_bfe8edd3, event_app_role_bfe8edd3, event_app_login_bfe8edd3（REVOKE 后再 DROP）
 [pg16] 残留检查：pg_roles 中已无这三个角色（零残留）
 [pg16] 全部数据库层断言通过

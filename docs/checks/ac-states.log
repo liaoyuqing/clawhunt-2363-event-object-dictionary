@@ -1,5 +1,5 @@
 # 逐条验收标准对照日志 clawhunt-2363-event-object-dictionary
-# 生成时间（UTC）：2026-12-08T08:06:34.422059+00:00
+# 生成时间（UTC）：2026-12-08T08:43:48.913294+00:00
 # 字段固定为：AC / 判据项 / 期望值 / 实测值 / 证据文件
 
 AC=AC1 | 判据项=活动状态取值个数 | 期望值=6 | 实测值=6 | 证据文件=docs/event-status-enum.md
@@ -30,6 +30,8 @@ AC=AC2 | 判据项=临时对象随机化（表与角色） | 期望值=表名/�
 AC=AC2 | 判据项=只清理本次自建对象 | 期望值=未创建就不发 DDL；created 标记守住 DROP 与 DROP ROLE | 实测值=已验证：中止路径 SQL 序列只有 show server_version_num 与 select version() | 证据文件=docs/checks/pg16-safety-cases.log
 AC=AC2 | 判据项=不删除不属于自己的对象 | 期望值=既有同名表必须原样保留；脚本非 0 退出 | 实测值=已验证：预置同名表两行数据，脚本 rc=1，表仍在、行数 2、内容一字不差 | 证据文件=docs/checks/pg16-safety-cases.log
 AC=AC2 | 判据项=角色撞名不删既有角色 | 期望值=撞名换随机后缀重试，三次都撞报错退出，绝不 DROP 既有角色 | 实测值=已验证：同前缀预置角色只会被「不删除」跳过，脚本最终报错退出 | 证据文件=docs/checks/pg16-safety-cases.log
+AC=AC2 | 判据项=安全负向脚本自身也不删陌生对象 | 期望值=既有表走快照比对、没有 created 就不发 DROP；wrapper 写在系统临时目录 | 实测值=已验证：库中已有 event_dict_verify_event 时只做快照比对并原样保留；所有 DROP 都在 created 守卫下 | 证据文件=docs/checks/pg16-safety-cases.log
+AC=AC2 | 判据项=独立预置对象保护（排除自证） | 期望值=独立连接预置两张表，跑完验证脚本后行数与内容一字不差 | 实测值=已验证：两表 RUN 前后行数内容全等；第 4/8 步内置该用例 | 证据文件=docs/checks/pg16-preexisting-guard.log
 AC=AC2 | 判据项=系统计算任务可写入 | 期望值=SET ROLE event_compute_writer 后写入成功 | 实测值=已验证：attended=86 match=34 opportunity=12 | 证据文件=docs/checks/pg16-verify.log
 AC=AC2 | 判据项=到场人数实测值 | 期望值=按 86 条有效签到记录算出 86 | 实测值=86 | 证据文件=docs/checks/pg16-verify.log
 AC=AC2 | 判据项=现场对接请求数实测值 | 期望值=按 34 条未撤销对接请求算出 34 | 实测值=34 | 证据文件=docs/checks/pg16-verify.log
@@ -47,6 +49,6 @@ AC=边界 | 判据项=跨字段规则条数 | 期望值=登记全部跨字段约
 AC=边界 | 判据项=数据库约束条数 | 期望值=登记 CHECK / 索引 / 触发器 | 实测值=17 | 证据文件=docs/db-constraints.md
 AC=边界 | 判据项=对接点数量 | 期望值=登记依赖其它工单的接口 | 实测值=8 | 证据文件=docs/integration-points.md
 AC=边界 | 判据项=报名状态枚举 | 期望值=7 种报名状态 | 实测值=7 | 证据文件=docs/event-enrollment-status-enum.md
-AC=边界 | 判据项=用例总数 | 期望值=pytest 收集到的用例数 | 实测值=收集到 79 个用例（tests/test_event_dictionary.py: 79） | 证据文件=docs/checks/run-all-*.log
+AC=边界 | 判据项=用例总数 | 期望值=pytest 收集到的用例数 | 实测值=收集到 84 个用例（tests/test_event_dictionary.py: 84） | 证据文件=docs/checks/run-all-*.log
 
-# 共 46 条判据
+# 共 48 条判据

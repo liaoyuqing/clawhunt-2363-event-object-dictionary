@@ -1,10 +1,12 @@
-# clean 复跑证据：工作树拷到空目录（robocopy /MIR，排除 .git / __pycache__ / .pytest_cache，79 个文件）
-# 环境：PYTHONNOUSERSITE=1；PG16_URL 指向临时验证库；不使用仓库内 .git 与本地缓存
-# 结果：8/8 PASS，exit 0；13 个生成物与源目录 sha256 逐份相等（diff=0）；无 .git 时扫描走白名单回退（32 个文件）
-# 以下为副本内真实 run-all 日志（本机路径与数据库地址已脱敏）
+# 干净副本复跑（不依赖本机缓存与已装包）
+# 做法：robocopy /MIR 把仓库（排除 .git/__pycache__/.pytest_cache/*.pyc）复制到独立目录，
+#       设 PYTHONNOUSERSITE=1 后在其中执行 python scripts/run_all.py。
+# 结果：exit=0；8/8 PASS；步骤 8/8 以「白名单回退（无 .git）」模式扫描 33 个文本文件、命中 0；
+#       15 个生成物（export/ 6 个 + docs/ 9 个）与主目录 SHA256 全等（DIFF=0）。
+# 说明：以下为副本内真实日志原文（run-all-20261208T084111Z.log），未做人工改写。
 
 # 一键复跑日志 clawhunt-2363-event-object-dictionary
-# UTC 时间：2026-12-08T08:07:56.146669+00:00
+# UTC 时间：2026-12-08T08:41:11.291367+00:00
 # Python：3.11.9 (tags/v3.11.9:de54cf5, Apr  2 2024, 10:12:12) [MSC v.1938 64 bit (AMD64)]
 
 ##############################################################################
@@ -17,12 +19,12 @@ configfile: pytest.ini
 testpaths: tests
 plugins: hypothesis-6.170.27, asyncio-1.5.0, cov-6.0.0, html-4.2.0, metadata-3.1.1, playwright-0.10.0, timeout-2.3.1, xdist-3.6.1, schemathesis-4.35.0, anyio-4.15.1, hydra-core-1.3.2, typeguard-4.5.2
 asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
-collected 79 items
+collected 84 items
 
-tests\test_event_dictionary.py ......................................... [ 51%]
-......................................                                   [100%]
+tests\test_event_dictionary.py ......................................... [ 48%]
+...........................................                              [100%]
 
-============================= 79 passed in 0.28s ==============================
+============================= 84 passed in 0.67s ==============================
 
 ##############################################################################
 # 步骤 2/8 生成导出物 -> PASS
@@ -65,25 +67,25 @@ tests\test_event_dictionary.py ......................................... [ 51%]
 ##############################################################################
 [pg16] PG16_URL 形态校验通过：postgresql://<db-user>:***@<db-host>:<db-port>/<db-name>
 [pg16] 版本与扩展：
-  PostgreSQL 16.16 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 12.3.0 20230508 (Anolis OS 12.3.0-15), 64-bit
+  PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
   server_version_num = 160016
-  extensions: plpgsql 1.0, vector 0.8.7
+  extensions: plpgsql 1.0
 [pg16] 选择本次随机临时对象名（只探测，不清理任何既有对象）：
-    table = event_dict_verify_event_ac1097c8
+    table = event_dict_verify_event_6df6e69c
   本次随机临时角色：
-    compute_writer = event_compute_writer_d4aa6d08
-    app_role       = event_app_role_d4aa6d08
-    app_login      = event_app_login_d4aa6d08
+    compute_writer = event_compute_writer_6467ae3a
+    app_role       = event_app_role_6467ae3a
+    app_login      = event_app_login_6467ae3a
 [pg16] 建表（字典生成的 DDL，含触发器/最小授权；DDL 幂等创建 cw/app）：
   DDL 执行成功（角色 + 表 + 索引 + 触发器 + 授权）
-[pg16] 已创建应用登录角色 event_app_login_d4aa6d08，并 GRANT event_app_role_d4aa6d08 TO event_app_login_d4aa6d08（不授予 event_compute_writer_d4aa6d08）
+[pg16] 已创建应用登录角色 event_app_login_6467ae3a，并 GRANT event_app_role_6467ae3a TO event_app_login_6467ae3a（不授予 event_compute_writer_6467ae3a）
 [pg16] 授权模型不变量断言（应用侧不得是计算角色成员）：
   app_role 是 compute_writer 成员？ False（期望 False）
   app_login 对 compute_writer 有 USAGE？ False（期望 False）
 [pg16] 插入一条测试活动（超级用户写入，触发器对超管放行）：
   INSERT 成功
 [pg16] [负向-列权限层] 应用角色直接 UPDATE 计算列：
-  [OK] 应用角色裸写 attended_count 被拒绝：permission denied for table event_dict_verify_event_ac1097c8
+  [OK] 应用角色裸写 attended_count 被拒绝：permission denied for table event_dict_verify_event_6df6e69c
 [pg16] [负向-触发器层] 模拟最坏误配：先给应用角色临时授予计算列 UPDATE，
   再由应用角色 SET event.allow_computed_write = 'on'（旧版开关）后写计算列：
   已临时授予应用角色计算列 UPDATE（此刻唯一的防线就是触发器）
@@ -93,44 +95,51 @@ tests\test_event_dictionary.py ......................................... [ 51%]
   [OK] 应用角色在旧开关为 on 时写 post_event_opportunity_count 被拒绝：system_computed field is read-only: attended_count, onsite_match_request_count, post_event_opportunity_count
 [pg16] [负向-自提权] 应用登录角色先 SET ROLE 应用角色（成员，允许），
   再尝试 SET ROLE 计算角色（非成员，应被拒）：
-  SESSION AUTHORIZATION 后 session_user = event_app_login_d4aa6d08
+  SESSION AUTHORIZATION 后 session_user = event_app_login_6467ae3a
   [OK] 应用登录角色 SET ROLE 应用角色（合法继承） 成功
-  SET ROLE 应用角色后 current_user = event_app_role_d4aa6d08
-  [OK] 应用角色 SET ROLE 计算角色（自提权） 被拒绝：permission denied to set role "event_compute_writer_d4aa6d08"
+  SET ROLE 应用角色后 current_user = event_app_role_6467ae3a
+  [OK] 应用角色 SET ROLE 计算角色（自提权） 被拒绝：permission denied to set role "event_compute_writer_6467ae3a"
   当前有效角色对计算角色的 USAGE = False（期望 False）
-[pg16] [正向] SET ROLE event_compute_writer_d4aa6d08 后写计算列：
+[pg16] [正向] SET ROLE event_compute_writer_6467ae3a 后写计算列：
   [OK] 计算角色写三个计算列 成功
   写入后读回：attended=86 match=34 opportunity=12
 [pg16] [正向] 应用角色写业务字段 title：
   [OK] 应用角色写业务字段 title 成功
 [pg16] [负向] 非法枚举被 CHECK 约束拒绝：
-  [OK] 非法状态 被拒绝：new row for relation "event_dict_verify_event_ac1097c8" violates check constraint "ck_event_dict_verify_event_ac1097c8_status_enum"
-  [OK] 非法类型 被拒绝：new row for relation "event_dict_verify_event_ac1097c8" violates check constraint "ck_event_dict_verify_event_ac1097c8_type_enum"
+  [OK] 非法状态 被拒绝：new row for relation "event_dict_verify_event_6df6e69c" violates check constraint "ck_event_dict_verify_event_6df6e69c_status_enum"
+  [OK] 非法类型 被拒绝：new row for relation "event_dict_verify_event_6df6e69c" violates check constraint "ck_event_dict_verify_event_6df6e69c_type_enum"
 [pg16] 清理交由 finally 统一执行（正常与异常同一条路径，幂等）
-[pg16] 清理：DROP TABLE IF EXISTS event_dict_verify_event_ac1097c8（本次自建）
-[pg16] 清理：已删除临时角色 event_compute_writer_d4aa6d08, event_app_role_d4aa6d08, event_app_login_d4aa6d08（REVOKE 后再 DROP）
+[pg16] 清理：DROP TABLE IF EXISTS event_dict_verify_event_6df6e69c（本次自建）
+[pg16] 清理：已删除临时角色 event_compute_writer_6467ae3a, event_app_role_6467ae3a, event_app_login_6467ae3a（REVOKE 后再 DROP）
 [pg16] 残留检查：pg_roles 中已无这三个角色（零残留）
 [pg16] 全部数据库层断言通过
 
 [fault] 起始基线：以 event_dict_verify_event 开头的表 0 个（不删除任何既有表）
 [fault] 起始状态：三个前缀的残留角色 0 个
-[fault] 已建临时登录角色 event_neg_runner_2c1bcf5c（LOGIN + CREATEROLE，无建表权；口令随机且不回显）
+[fault] 已建临时登录角色 event_neg_runner_430b7a19（LOGIN + CREATEROLE，无建表权；口令随机且不回显；created=True）
 [fault] 以该角色运行 pg16_verify.py（预期在建表 DDL 处失败）：
-    | [pg16] PG16_URL 形态校验通过：postgresql://event_neg_runner_2c1bcf5c:***@<db-host>:<db-port>/<db-name>
+    | [pg16] PG16_URL 形态校验通过：postgresql://event_neg_runner_430b7a19:***@<db-host>:<db-port>/<db-name>
     | [pg16] 版本与扩展：
-    |   PostgreSQL 16.16 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 12.3.0 20230508 (Anolis OS 12.3.0-15), 64-bit
+    |   PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
     |   server_version_num = 160016
-    |   extensions: plpgsql 1.0, vector 0.8.7
+    |   extensions: plpgsql 1.0
     | [pg16] 选择本次随机临时对象名（只探测，不清理任何既有对象）：
+    |     table = event_dict_verify_event_8c74043a
+    |   本次随机临时角色：
+    |     compute_writer = event_compute_writer_98506280
+    |     app_role       = event_app_role_98506280
+    |     app_login      = event_app_login_98506280
+    | [pg16] 建表（字典生成的 DDL，含触发器/最小授权；DDL 幂等创建 cw/app）：
     | [pg16] FAIL：数据库层执行失败：permission denied for schema public
-    | [pg16] 清理：本次未创建测试表，未发任何 DROP
-    | [pg16] 残留检查：本次未创建临时角色（零残留）
+    | [pg16] 清理：DROP TABLE IF EXISTS event_dict_verify_event_8c74043a（本次自建）
+    | [pg16] 清理：已删除临时角色 event_compute_writer_98506280, event_app_role_98506280, event_app_login_98506280（REVOKE 后再 DROP）
+    | [pg16] 残留检查：pg_roles 中已无这三个角色（零残留）
 [fault] 子进程退出码 = 1（期望非 0）
 [fault] 失败后的残留检查：
     SELECT rolname FROM pg_roles WHERE rolname LIKE 'event_compute_writer_%' 等三个前缀 -> 0 个（期望 0）
     以 event_dict_verify_event 开头的表新增 0 个（期望 0；基线 0 个原样保留）
 [fault] PASS：真实失败已被触发，且异常路径清理干净（角色与表均零残留）
-[fault] 已删除本脚本的临时登录角色 event_neg_runner_2c1bcf5c
+[fault] 已删除本脚本的临时登录角色（本次自建，created=True）
 
 [safety] 运行 pg16_verify.py 的安全负向用例
 [B] 中止路径（模拟 PG15 → 版本闸门）是否零 DDL：
@@ -141,22 +150,48 @@ tests\test_event_dictionary.py ......................................... [ 51%]
     - select version()
   [OK] 中止路径不含任何 DDL/DCL : 命中 0 条
   [OK] 确实执行过版本查询（证明走的是闸门而不是没连上）
-[A] 既有同名表是否被保留（表名固定为 event_dict_verify_event_feedface）：
-  预置：event_dict_verify_event_feedface 共 2 行（BUYER-PRODUCTION-ROW-A/B）
-  脚本输出：[pg16] 目标库已存在同名表 event_dict_verify_event_feedface：不删除、不覆盖，改用下一个随机名
-  脚本输出：[pg16] 目标库已存在同名表 event_dict_verify_event_feedface：不删除、不覆盖，改用下一个随机名
-  脚本输出：[pg16] 目标库已存在同名表 event_dict_verify_event_feedface：不删除、不覆盖，改用下一个随机名
+[A] 既有同名表是否被保留（随机后缀 + to_regclass 预检，绝不 DROP 既有表）：
+  自建夹具：event_dict_verify_event_114bcaba 共 2 行（BUYER-PRODUCTION-ROW-A/B），created=True
+  脚本输出：[pg16] 目标库已存在同名表 event_dict_verify_event_114bcaba：不删除、不覆盖，改用下一个随机名
+  脚本输出：[pg16] 目标库已存在同名表 event_dict_verify_event_114bcaba：不删除、不覆盖，改用下一个随机名
+  脚本输出：[pg16] 目标库已存在同名表 event_dict_verify_event_114bcaba：不删除、不覆盖，改用下一个随机名
   脚本输出：[pg16] FAIL：连续三次生成的临时表名均已被占用，放弃本次验证（未执行任何 DDL）
   [OK] 遇到既有同名表时退出码非 0 : rc=1
   [OK] 输出明确说明「已存在同名表」
-  [OK] 既有表仍然存在 : event_dict_verify_event_feedface
-  [OK] 既有表行数仍为 2 : 实际 2
-  [OK] 既有表内容一字不差 : [(1, 'BUYER-PRODUCTION-ROW-A'), (2, 'BUYER-PRODUCTION-ROW-B')]
+  [OK] 夹具表仍然存在 : event_dict_verify_event_114bcaba
+  [OK] 夹具表行数未变 : 基线 2 / 现在 2
+  [OK] 夹具表内容一字不差 : ["(1, 'BUYER-PRODUCTION-ROW-A')", "(2, 'BUYER-PRODUCTION-ROW-B')"]
+  清理：DROP TABLE IF EXISTS event_dict_verify_event_114bcaba（本次自建，created=True）
 [C] 旧固定表名 event_dict_verify_event 是否被正常跑动过：
+  分支：自建夹具（库中无该表 —— 由本脚本创建，结束时只删自建）
+  基线：1 行；created=True
   [OK] 正常跑一遍仍 exit 0 : rc=0
   [OK] 旧固定表名仍在 : event_dict_verify_event
-  [OK] 旧表数据一字不差 : [(1, 'LEGACY-ROW')]
-[safety] 全部安全负向用例通过
+  [OK] 旧表行数未变 : 基线 1 / 现在 1
+  [OK] 旧表内容一字不差 : ["(1, 'LEGACY-ROW')"]
+  清理：DROP TABLE IF EXISTS event_dict_verify_event（本次自建，created=True）
+[safety] 全部安全负向用例通过（只创建/只清理自建对象；既有对象只做快照比对）
+
+[guard] 独立预置两张既有表，再运行 pg16_verify.py，看它们是否被碰过：
+  [1] event_dict_verify_event 由本脚本创建（created=True，2 行）
+  [2] event_dict_verify_event_441c0277 由本脚本创建（created=True，2 行）
+  基线：event_dict_verify_event=2 行 / event_dict_verify_event_441c0277=2 行
+    | [pg16] 选择本次随机临时对象名（只探测，不清理任何既有对象）：
+    | 本次随机临时角色：
+    | [pg16] 清理：DROP TABLE IF EXISTS event_dict_verify_event_c29ddf14（本次自建）
+    | [pg16] 清理：已删除临时角色 event_compute_writer_def5a9e2, event_app_role_def5a9e2, event_app_login_def5a9e2（REVOKE 后再 DROP）
+    | [pg16] 残留检查：pg_roles 中已无这三个角色（零残留）
+  [OK] pg16_verify.py 退出码为 0 : rc=0
+  [OK] 被测脚本走到了 finally 清理并打印残留检查
+  [OK] 旧固定表名仍在 : event_dict_verify_event
+  [OK] 旧表行数一字不差 : 基线 2 / 现在 2
+  [OK] 旧表内容一字不差 : ["(1, 'INDEP-LEGACY-ROW-A')", "(2, 'INDEP-LEGACY-ROW-B')"]
+  [OK] 随机名表仍在 : event_dict_verify_event_441c0277
+  [OK] 随机表行数一字不差 : 基线 2 / 现在 2
+  [OK] 随机表内容一字不差 : ["(1, 'INDEP-RANDOM-ROW-A')", "(2, 'INDEP-RANDOM-ROW-B')"]
+  清理：DROP TABLE IF EXISTS event_dict_verify_event_441c0277（本次自建，created=True）
+  清理：DROP TABLE IF EXISTS event_dict_verify_event（本次自建，created=True）
+[guard] PASS：独立预置的两张表在验证脚本跑完后行数与内容均一字不差
 
 ##############################################################################
 # 步骤 5/8 渲染预览页 -> PASS
@@ -179,12 +214,12 @@ tests\test_event_dictionary.py ......................................... [ 51%]
 ##############################################################################
 # 步骤 7/8 AC 对照日志 -> PASS
 ##############################################################################
-[gen_ac_states] 写入 docs/checks/ac-states.log（46 条判据）
+[gen_ac_states] 写入 docs/checks/ac-states.log（48 条判据）
 [gen_ac_states] 写入 docs/checks/ac-states.json
 
 ##############################################################################
 # 步骤 8/8 禁词扫描 -> PASS
 ##############################################################################
-未命中任何禁词（扫描 32 个文本文件；模式：白名单回退（无 .git））
+未命中任何禁词（扫描 33 个文本文件；模式：白名单回退（无 .git））
 
 # 总体结果：PASS

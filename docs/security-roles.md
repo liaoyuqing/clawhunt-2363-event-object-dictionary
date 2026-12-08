@@ -70,12 +70,21 @@ RAISE EXCEPTION 'system_computed field is read-only: ...';
    `DROP TABLE（仅本次自建）→ REVOKE → DROP 登录角色 → DROP 业务角色`，之后立刻查
    `pg_roles` 打印零残留结论。
 
-输出见 `docs/checks/pg16-verify.log`。脚本自身的安全边界另由
-`scripts/pg16_safety_cases.py` 复跑证明（输出见 `docs/checks/pg16-safety-cases.log`）：
+输出见 `docs/checks/pg16-verify.log`。脚本自身的安全边界由
+`scripts/pg16_safety_cases.py` 复跑证明（输出见 `docs/checks/pg16-safety-cases.log`）。
+该脚本与 `pg16_verify.py` 遵守同一条规则：**只创建、只清理自建对象，既有对象只做快照比对**；
+任何 `DROP TABLE` / `DROP ROLE` 都在 `created` 守卫下（`tests/` 里有静态断言逐函数检查）：
 
-- 预置同名表 `event_dict_verify_event_<固定后缀>` 并插入两行可辨认数据 → 脚本非 0 退出，
-  表仍在、行数仍为 2、内容一字不差；
-- 预置旧固定表名 `event_dict_verify_event`（上一版脚本会无条件 DROP 的名字）→ 正常跑一遍
-  后该表与数据原样保留；
-- 用假的 `psycopg` 让版本闸门看到 `150008` → 中止路径实际发出的 SQL 只有
+- 用例 A：随机挑一个未被占用的后缀（`to_regclass` 探测，撞名只换名、绝不 DROP）建自建夹具表，
+  再把 `secrets.token_hex` 固定成该后缀运行验证脚本 → 脚本三次撞名后非 0 退出，夹具表仍在、
+  两行内容一字不差；三次都撞名则本用例报错退出，不删任何既有表；
+- 用例 C：先快照旧固定表名 `event_dict_verify_event`——已存在则一行 DDL 都不发，跑完逐行比对
+  必须一字不差；不存在才自建夹具，结束时只删自建。日志会打印走的是「既有对象快照比对」
+  还是「自建夹具」；
+- 用例 B：用假的 `psycopg` 让版本闸门看到 `150008` → 中止路径实际发出的 SQL 只有
   `show server_version_num` 与 `select version()`，**没有任何 DDL/DCL**。
+
+另由 `scripts/pg16_preexisting_guard.py` 做一次**独立预置**（输出见
+`docs/checks/pg16-preexisting-guard.log`）：用独立连接预置两张表（旧固定名 + 随机名）并记录基线，
+跑完 `pg16_verify.py` 后断言两表行数与内容一字不差，最后只删除自己预置的表，
+避免「自己造的数据自己断言」的自证。

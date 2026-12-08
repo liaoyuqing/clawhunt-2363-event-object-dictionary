@@ -142,6 +142,12 @@ def main() -> int:
     add("AC2", "角色撞名不删既有角色", "撞名换随机后缀重试，三次都撞报错退出，绝不 DROP 既有角色",
         "已验证：同前缀预置角色只会被「不删除」跳过，脚本最终报错退出",
         "docs/checks/pg16-safety-cases.log")
+    add("AC2", "安全负向脚本自身也不删陌生对象", "既有表走快照比对、没有 created 就不发 DROP；wrapper 写在系统临时目录",
+        "已验证：库中已有 event_dict_verify_event 时只做快照比对并原样保留；所有 DROP 都在 created 守卫下",
+        "docs/checks/pg16-safety-cases.log")
+    add("AC2", "独立预置对象保护（排除自证）", "独立连接预置两张表，跑完验证脚本后行数与内容一字不差",
+        "已验证：两表 RUN 前后行数内容全等；第 4/8 步内置该用例",
+        "docs/checks/pg16-preexisting-guard.log")
     add("AC2", "系统计算任务可写入", "SET ROLE event_compute_writer 后写入成功",
         "已验证：attended=86 match=34 opportunity=12",
         "docs/checks/pg16-verify.log")

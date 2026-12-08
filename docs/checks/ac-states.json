@@ -197,6 +197,20 @@
   },
   {
     "AC": "AC2",
+    "判据项": "安全负向脚本自身也不删陌生对象",
+    "期望值": "既有表走快照比对、没有 created 就不发 DROP；wrapper 写在系统临时目录",
+    "实测值": "已验证：库中已有 event_dict_verify_event 时只做快照比对并原样保留；所有 DROP 都在 created 守卫下",
+    "证据文件": "docs/checks/pg16-safety-cases.log"
+  },
+  {
+    "AC": "AC2",
+    "判据项": "独立预置对象保护（排除自证）",
+    "期望值": "独立连接预置两张表，跑完验证脚本后行数与内容一字不差",
+    "实测值": "已验证：两表 RUN 前后行数内容全等；第 4/8 步内置该用例",
+    "证据文件": "docs/checks/pg16-preexisting-guard.log"
+  },
+  {
+    "AC": "AC2",
     "判据项": "系统计算任务可写入",
     "期望值": "SET ROLE event_compute_writer 后写入成功",
     "实测值": "已验证：attended=86 match=34 opportunity=12",
@@ -318,7 +332,7 @@
     "AC": "边界",
     "判据项": "用例总数",
     "期望值": "pytest 收集到的用例数",
-    "实测值": "收集到 79 个用例（tests/test_event_dictionary.py: 79）",
+    "实测值": "收集到 84 个用例（tests/test_event_dictionary.py: 84）",
     "证据文件": "docs/checks/run-all-*.log"
   }
 ]

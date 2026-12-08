@@ -248,6 +248,8 @@ def _sync_evidence(py: str) -> None:
             scrub_db_target(scrub_host_paths(_capture([py, "scripts/pg16_fault_cleanup.py"], env))), encoding="utf-8", newline="\n")
         (ev / "pg16-safety-cases.log").write_text(
             scrub_db_target(scrub_host_paths(_capture([py, "scripts/pg16_safety_cases.py"], env))), encoding="utf-8", newline="\n")
+        (ev / "pg16-preexisting-guard.log").write_text(
+            scrub_db_target(scrub_host_paths(_capture([py, "scripts/pg16_preexisting_guard.py"], env))), encoding="utf-8", newline="\n")
     print("[run_all] evidence/ 已同步 %d 份日志" % (len(jobs) + (3 if env.get("PG16_URL") else 0)),
           flush=True)
 
@@ -302,12 +304,15 @@ def main() -> int:
     if env.get("PG16_URL"):
         # 步骤 4 三步同属数据库层：正向强制点验证、异常路径清理、脚本自身的安全负向用例。
         # 第二条刻意制造一次真实失败（半权身份跑 pg16_verify），并在失败后证明零残留；
-        # 第三条证明脚本不会删除不属于它的表：既有同名表必须原样保留、中止路径零 DDL。
+        # 第三条证明安全负向脚本自己也不会删除陌生对象（既有同名表快照比对 / 中止路径零 DDL）；
+        # 第四条用独立连接预置两张表，跑完验证脚本后逐行比对，排除「自证」。
         db_runs = [
             ("步骤 4/8：PostgreSQL 16 数据库层验证（AC2 强制点）", "scripts/pg16_verify.py"),
             ("步骤 4/8（续）：异常路径清理负向验证（中途失败必须零残留）", "scripts/pg16_fault_cleanup.py"),
             ("步骤 4/8（续）：脚本自身安全负向用例（既有同名表保留 / 中止路径零 DDL）",
              "scripts/pg16_safety_cases.py"),
+            ("步骤 4/8（续）：独立预置对象的保护验证（两表行数与内容一字不差）",
+             "scripts/pg16_preexisting_guard.py"),
         ]
         results = []
         try:
@@ -329,11 +334,12 @@ def main() -> int:
                     "scripts/pg16_verify.py": "pg16-verify.log",
                     "scripts/pg16_fault_cleanup.py": "pg16-fault-cleanup.log",
                     "scripts/pg16_safety_cases.py": "pg16-safety-cases.log",
+                    "scripts/pg16_preexisting_guard.py": "pg16-preexisting-guard.log",
                 }
                 for _title, script, _ok, out_i, _rc in results:
                     log_name = log_names.get(script, script.split("/")[-1].replace(".py", ".log"))
                     (CHECKS / log_name).write_text(scrub_db_target(scrub_host_paths(out_i)), encoding="utf-8", newline="\n")
-                print("[run_all] docs/checks/ 下三份数据库层日志已刷新", flush=True)
+                print("[run_all] docs/checks/ 下四份数据库层日志已刷新", flush=True)
             else:
                 record("步骤 4/8 数据库层验证", "FAIL", out)
     else:

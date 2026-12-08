@@ -1,0 +1,20 @@
+[guard] 独立预置两张既有表，再运行 pg16_verify.py，看它们是否被碰过：
+  [1] event_dict_verify_event 由本脚本创建（created=True，2 行）
+  [2] event_dict_verify_event_ff164d24 由本脚本创建（created=True，2 行）
+  基线：event_dict_verify_event=2 行 / event_dict_verify_event_ff164d24=2 行
+    | [pg16] 选择本次随机临时对象名（只探测，不清理任何既有对象）：
+    | 本次随机临时角色：
+    | [pg16] 清理：DROP TABLE IF EXISTS event_dict_verify_event_dd5d1ddb（本次自建）
+    | [pg16] 清理：已删除临时角色 event_compute_writer_23cd48c4, event_app_role_23cd48c4, event_app_login_23cd48c4（REVOKE 后再 DROP）
+    | [pg16] 残留检查：pg_roles 中已无这三个角色（零残留）
+  [OK] pg16_verify.py 退出码为 0 : rc=0
+  [OK] 被测脚本走到了 finally 清理并打印残留检查
+  [OK] 旧固定表名仍在 : event_dict_verify_event
+  [OK] 旧表行数一字不差 : 基线 2 / 现在 2
+  [OK] 旧表内容一字不差 : ["(1, 'INDEP-LEGACY-ROW-A')", "(2, 'INDEP-LEGACY-ROW-B')"]
+  [OK] 随机名表仍在 : event_dict_verify_event_ff164d24
+  [OK] 随机表行数一字不差 : 基线 2 / 现在 2
+  [OK] 随机表内容一字不差 : ["(1, 'INDEP-RANDOM-ROW-A')", "(2, 'INDEP-RANDOM-ROW-B')"]
+  清理：DROP TABLE IF EXISTS event_dict_verify_event_ff164d24（本次自建，created=True）
+  清理：DROP TABLE IF EXISTS event_dict_verify_event（本次自建，created=True）
+[guard] PASS：独立预置的两张表在验证脚本跑完后行数与内容均一字不差

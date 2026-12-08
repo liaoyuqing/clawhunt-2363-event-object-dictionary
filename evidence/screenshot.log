@@ -1,5 +1,5 @@
 [screenshot] 使用浏览器：msedge.exe
-[screenshot] preview-full.png -> PNG 有效（1600x2600，323265 字节，块=IDAT,IEND,IHDR，魔数=89504e47）；Pillow 解码通过（1600x2600，mode=RGB）
+[screenshot] preview-full.png -> PNG 有效（1600x2600，331493 字节，块=IDAT,IEND,IHDR，魔数=89504e47）；Pillow 解码通过（1600x2600，mode=RGB）
 [screenshot] preview-enums.png -> PNG 有效（1600x820，92165 字节，块=IDAT,IEND,IHDR，魔数=89504e47）；Pillow 解码通过（1600x820，mode=RGB）
 [screenshot] preview-computed.png -> PNG 有效（1600x620，80473 字节，块=IDAT,IEND,IHDR，魔数=89504e47）；Pillow 解码通过（1600x620，mode=RGB）
 [screenshot] preview-fields.png -> PNG 有效（1600x2600，348782 字节，块=IDAT,IEND,IHDR，魔数=89504e47）；Pillow 解码通过（1600x2600，mode=RGB）

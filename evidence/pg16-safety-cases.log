@@ -7,19 +7,24 @@
     - select version()
   [OK] 中止路径不含任何 DDL/DCL : 命中 0 条
   [OK] 确实执行过版本查询（证明走的是闸门而不是没连上）
-[A] 既有同名表是否被保留（表名固定为 event_dict_verify_event_feedface）：
-  预置：event_dict_verify_event_feedface 共 2 行（BUYER-PRODUCTION-ROW-A/B）
-  脚本输出：[pg16] 目标库已存在同名表 event_dict_verify_event_feedface：不删除、不覆盖，改用下一个随机名
-  脚本输出：[pg16] 目标库已存在同名表 event_dict_verify_event_feedface：不删除、不覆盖，改用下一个随机名
-  脚本输出：[pg16] 目标库已存在同名表 event_dict_verify_event_feedface：不删除、不覆盖，改用下一个随机名
+[A] 既有同名表是否被保留（随机后缀 + to_regclass 预检，绝不 DROP 既有表）：
+  自建夹具：event_dict_verify_event_89d05df1 共 2 行（BUYER-PRODUCTION-ROW-A/B），created=True
+  脚本输出：[pg16] 目标库已存在同名表 event_dict_verify_event_89d05df1：不删除、不覆盖，改用下一个随机名
+  脚本输出：[pg16] 目标库已存在同名表 event_dict_verify_event_89d05df1：不删除、不覆盖，改用下一个随机名
+  脚本输出：[pg16] 目标库已存在同名表 event_dict_verify_event_89d05df1：不删除、不覆盖，改用下一个随机名
   脚本输出：[pg16] FAIL：连续三次生成的临时表名均已被占用，放弃本次验证（未执行任何 DDL）
   [OK] 遇到既有同名表时退出码非 0 : rc=1
   [OK] 输出明确说明「已存在同名表」
-  [OK] 既有表仍然存在 : event_dict_verify_event_feedface
-  [OK] 既有表行数仍为 2 : 实际 2
-  [OK] 既有表内容一字不差 : [(1, 'BUYER-PRODUCTION-ROW-A'), (2, 'BUYER-PRODUCTION-ROW-B')]
+  [OK] 夹具表仍然存在 : event_dict_verify_event_89d05df1
+  [OK] 夹具表行数未变 : 基线 2 / 现在 2
+  [OK] 夹具表内容一字不差 : ["(1, 'BUYER-PRODUCTION-ROW-A')", "(2, 'BUYER-PRODUCTION-ROW-B')"]
+  清理：DROP TABLE IF EXISTS event_dict_verify_event_89d05df1（本次自建，created=True）
 [C] 旧固定表名 event_dict_verify_event 是否被正常跑动过：
+  分支：自建夹具（库中无该表 —— 由本脚本创建，结束时只删自建）
+  基线：1 行；created=True
   [OK] 正常跑一遍仍 exit 0 : rc=0
   [OK] 旧固定表名仍在 : event_dict_verify_event
-  [OK] 旧表数据一字不差 : [(1, 'LEGACY-ROW')]
-[safety] 全部安全负向用例通过
+  [OK] 旧表行数未变 : 基线 1 / 现在 1
+  [OK] 旧表内容一字不差 : ["(1, 'LEGACY-ROW')"]
+  清理：DROP TABLE IF EXISTS event_dict_verify_event（本次自建，created=True）
+[safety] 全部安全负向用例通过（只创建/只清理自建对象；既有对象只做快照比对）

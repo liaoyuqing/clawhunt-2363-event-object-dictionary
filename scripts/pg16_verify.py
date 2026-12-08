@@ -154,8 +154,11 @@ def _pick_roles(cur):
     raise RuntimeError("连续三次生成的临时角色名均与现存角色冲突，放弃本次验证（未删除任何角色）")
 
 
-def _drop_roles(cur, compute_role=None, app_role=None, app_login=None) -> None:
+def _drop_roles(cur, compute_role=None, app_role=None, app_login=None, created=True) -> None:
     """幂等清理临时角色：先撤销 schema/成员依赖，再 DROP（严格按序）。
+
+    只有 created=True（本次运行自己创建的角色）才会发 DROP ROLE；created=False 时
+    一行 DDL 都不发，直接原样保留——调用方必须在创建成功后才把 created 置真。
 
     三个名字都允许为 None（失败发生在建角色之前时就是如此），None 一律跳过，
     这样异常路径调用清理也不会因为拼接 SQL 报错而掩盖原始失败。
@@ -164,6 +167,9 @@ def _drop_roles(cur, compute_role=None, app_role=None, app_login=None) -> None:
     GRANT USAGE ON SCHEMA public 会给角色留下依赖，直接 DROP ROLE 会报
     DependentObjectsStillExist，所以先 REVOKE；成员的授予关系也要先撤销。
     """
+    if not created:
+        log("[pg16] 清理：角色不是本次创建的对象，原样保留（不发任何 DROP ROLE）")
+        return
     if app_role and app_login:
         try:
             cur.execute("REVOKE %s FROM %s" % (app_role, app_login))
@@ -276,7 +282,7 @@ def _cleanup(conn, table=None, table_created=False, roles=()) -> None:
                 log("[pg16] 清理：本次未创建测试表，未发任何 DROP")
             if names:
                 try:
-                    _drop_roles(cur, *names)
+                    _drop_roles(cur, *names, created=True)
                     log("[pg16] 清理：已删除临时角色 %s（REVOKE 后再 DROP）" % ", ".join(names))
                 except Exception as exc:  # noqa: BLE001
                     log("[pg16] 清理临时角色失败（忽略，不掩盖原始失败）：%s" % _first_line(exc))

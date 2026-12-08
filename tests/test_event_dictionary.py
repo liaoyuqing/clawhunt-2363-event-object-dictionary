@@ -838,3 +838,106 @@ def test_ext_safety_cases_script_covers_existing_table():
         assert word in src, "中止路径的 SQL 序列必须逐个检查破坏性关键字：%s" % word
     assert "return 2" in src, "缺 PG16_URL 时必须显式 SKIP（退出码 2），不能静默 PASS"
 
+
+# ── EXT：任何 DROP 都必须在 created 守卫下（第八轮） ────────────────────────
+
+
+def _drop_execute_calls(text: str):
+    """列出所有 execute(...) 里 SQL 以 DROP TABLE / DROP ROLE 开头的调用及其所在函数。"""
+    import ast
+
+    tree = ast.parse(text)
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        seg = ast.get_source_segment(text, node) or ""
+        for sub in ast.walk(node):
+            if not isinstance(sub, ast.Call) or not sub.args:
+                continue
+            fname = getattr(sub.func, "attr", "") or getattr(sub.func, "id", "")
+            if fname != "execute":
+                continue
+            arg = ast.get_source_segment(text, sub.args[0]) or ""
+            sql = arg.strip().strip('"\'')
+            if sql.upper().startswith(("DROP TABLE", "DROP ROLE")):
+                found.append((node.name, seg, sql))
+    return found
+
+
+def test_ext_every_drop_execute_is_created_guarded():
+    """EXT：scripts/*.py 里每条 DROP TABLE/DROP ROLE 所在的函数都必须有 created 守卫。
+
+    第六、七轮的两次事故都是「对不属于自己的对象发无条件 DROP」。这条静态断言把
+    「DELETE 别人的数据」挡在代码评审之前：只要 execute 的 SQL 以 DROP 开头，所在函数
+    就必须出现 created 标记（created / table_created / runner_created / legacy_created…）。
+    """
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    offenders = []
+    total = 0
+    for path in sorted((root / "scripts").glob("*.py")):
+        text = path.read_text(encoding="utf-8")
+        for func_name, func_src, sql in _drop_execute_calls(text):
+            total += 1
+            if "created" not in func_src.lower():
+                offenders.append("%s:%s -> %s" % (path.name, func_name, sql[:60]))
+    assert total >= 5, "应扫描到至少 5 条 DROP 调用，实际 %d（扫描器可能失效）" % total
+    assert not offenders, "以下 DROP 没有 created 守卫：%r" % (offenders,)
+
+
+def test_ext_no_unconditional_drop_on_fixed_names():
+    """EXT：安全负向脚本不得再对固定表名发无条件 DROP（第七轮事故的原始形态）。"""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    safety = (root / "scripts" / "pg16_safety_cases.py").read_text(encoding="utf-8")
+    assert "EXISTING_TABLE" not in safety, "固定夹具名常量必须删掉，改为随机后缀 + 预检"
+    assert "feedface" not in safety, "不得再固定 secrets.token_hex 的返回值"
+    # 固定名可以出现在清理里，但只能在 created 守卫下（由上一条 AST 断言整体约束）
+    assert safety.count("DROP TABLE IF EXISTS ") >= 2, "清理仍应对自建表发 DROP"
+    assert "if created:" in safety, "每个 DROP 都必须先判 created"
+    assert "to_regclass" in safety, "取名必须用 to_regclass 预检占用情况"
+    assert "既有对象快照比对" in safety and "自建夹具" in safety, \
+        "两条分支都要在日志里打印是快照比对还是自建夹具"
+    assert "_tmp_forced_suffix" not in safety, "wrapper 必须写到系统临时目录，不能落进受版本控制的 scripts/"
+    assert "TemporaryDirectory" in safety, "wrapper 应使用临时目录，异常中断也不污染仓库"
+
+
+def test_ext_independent_preexisting_guard_script():
+    """EXT：必须有一个独立脚本预置两张表，跑完验证脚本后逐行比对（排除自证）。"""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    guard = root / "scripts" / "pg16_preexisting_guard.py"
+    assert guard.is_file(), "缺少独立预置对象保护脚本"
+    src = guard.read_text(encoding="utf-8")
+    for token in ("to_regclass", "created", "pg16_verify.py", "INDEP-LEGACY-ROW-A",
+                  "INDEP-RANDOM-ROW-A", "一字不差", "return 2"):
+        assert token in src, "独立保护脚本缺少关键逻辑：%s" % token
+    assert "DROP TABLE" not in src.split("def main(")[0] or "created" in src.split("def main(")[0].lower()
+
+
+def test_ext_guard_script_is_wired_into_run_all():
+    """EXT：独立保护脚本必须接进 8 步链的第 4/8 步，否则一键复跑并不覆盖它。"""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    run_all = (root / "scripts" / "run_all.py").read_text(encoding="utf-8")
+    assert "scripts/pg16_preexisting_guard.py" in run_all, "第 4/8 步必须包含独立保护脚本"
+    assert "pg16-preexisting-guard.log" in run_all, "独立保护脚本的真实输出必须落 docs/checks/"
+
+
+def test_ext_fault_runner_collision_never_drops_role():
+    """EXT：fault 脚本的随机 runner 撞名时只能换后缀，不能 DROP 既有角色。"""
+    from pathlib import Path
+
+    src = (Path(__file__).resolve().parents[1] / "scripts" / "pg16_fault_cleanup.py").read_text(
+        encoding="utf-8")
+    assert "def _pick_runner" in src, "runner 名必须走「探测 + 重试」，而不是撞名就删"
+    pick = src[src.index("def _pick_runner"):]
+    pick = pick[:pick.index("\n\ndef ", 1)] if "\n\ndef " in pick[1:] else pick
+    assert "DROP ROLE" not in pick.upper(), "取名阶段绝不能 DROP 既有角色"
+    assert "range(3)" in pick and "raise RuntimeError" in pick, "三次撞名必须报错退出"
+
