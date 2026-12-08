@@ -1,0 +1,28 @@
+# 行尾统一为 LF：任何平台 clone/检出/生成的文本都是 LF，导出物字节可跨平台复现。
+* text=auto eol=lf
+
+*.py      text eol=lf
+*.md      text eol=lf
+*.json    text eol=lf
+*.csv     text eol=lf
+*.sql     text eol=lf
+*.txt     text eol=lf
+*.log     text eol=lf
+*.yml     text eol=lf
+*.yaml    text eol=lf
+*.toml    text eol=lf
+*.ini     text eol=lf
+*.cfg     text eol=lf
+.gitattributes text eol=lf
+.gitignore     text eol=lf
+
+# 二进制：禁止任何行尾/编码转换（PNG 里的 0x0d0a 是压缩流自然字节，不是换行）。
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.pdf  binary
+*.docx binary
+*.xlsx binary
+*.zip  binary
+*.gz   binary

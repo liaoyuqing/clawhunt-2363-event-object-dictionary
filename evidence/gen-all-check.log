@@ -1,14 +1,14 @@
-[gen_all][check] 一致：export/event-object-dictionary.json
-[gen_all][check] 一致：export/event-field-table.csv
-[gen_all][check] 一致：export/event-field-table.md
-[gen_all][check] 一致：export/event-schema.sql
-[gen_all][check] 一致：export/summary.json
-[gen_all][check] 一致：docs/event-status-enum.md
-[gen_all][check] 一致：docs/event-type-enum.md
-[gen_all][check] 一致：docs/event-speaker-role-enum.md
-[gen_all][check] 一致：docs/event-enrollment-status-enum.md
-[gen_all][check] 一致：docs/system-computed-fields.md
-[gen_all][check] 一致：docs/cross-field-rules.md
-[gen_all][check] 一致：docs/db-constraints.md
-[gen_all][check] 一致：docs/integration-points.md
+[gen_all][check] 一致：export/event-object-dictionary.json（44766 字节，行尾 LF）
+[gen_all][check] 一致：export/event-field-table.csv（12299 字节，行尾 LF）
+[gen_all][check] 一致：export/event-field-table.md（13601 字节，行尾 LF）
+[gen_all][check] 一致：export/event-schema.sql（6804 字节，行尾 LF）
+[gen_all][check] 一致：export/summary.json（535 字节，行尾 LF）
+[gen_all][check] 一致：docs/event-status-enum.md（1411 字节，行尾 LF）
+[gen_all][check] 一致：docs/event-type-enum.md（1148 字节，行尾 LF）
+[gen_all][check] 一致：docs/event-speaker-role-enum.md（732 字节，行尾 LF）
+[gen_all][check] 一致：docs/event-enrollment-status-enum.md（1109 字节，行尾 LF）
+[gen_all][check] 一致：docs/system-computed-fields.md（4849 字节，行尾 LF）
+[gen_all][check] 一致：docs/cross-field-rules.md（1097 字节，行尾 LF）
+[gen_all][check] 一致：docs/db-constraints.md（1769 字节，行尾 LF）
+[gen_all][check] 一致：docs/integration-points.md（2075 字节，行尾 LF）
 [gen_all][check] 全部导出物与字典一致

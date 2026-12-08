@@ -616,3 +616,126 @@ def test_ext_forbidden_scan_ignores_dependency_trees_and_catches_markers(tmp_pat
     assert scanned == 1, "只应扫到白名单目录里的 1 个文本文件，实际 %d" % scanned
     assert any("planted.md" in h for h in hits), "受控文件里的标记词必须被命中，实际命中：%r" % hits
     assert not any("vendor" in h for h in hits), "白名单外的依赖目录不能被扫"
+
+
+# ── EXT：跨平台字节可复现（行尾 LF）与数据库脚本的输入校验/异常清理 ──────────
+
+
+def _load_script(name: str):
+    """按路径加载 scripts/ 下的脚本模块（它们不是包内模块）。"""
+    import importlib.util
+    from pathlib import Path
+
+    script = Path(__file__).resolve().parents[1] / "scripts" / (name + ".py")
+    spec = importlib.util.spec_from_file_location(name + "_under_test", str(script))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_ext_gitattributes_pins_lf_and_binary():
+    """EXT：仓库必须用 .gitattributes 固定行尾为 LF，并把 PNG 声明为 binary。
+
+    没有这条声明时，Windows 的 core.autocrlf=true 会让入库/取出的文本变成 CRLF，
+    同一份字典在 Linux 上重生成就与仓库字节不同——「逐字节可复现」不成立。
+    """
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parents[1] / ".gitattributes").read_text(encoding="utf-8")
+    assert "* text=auto eol=lf" in text, ".gitattributes 必须全局固定 LF"
+    for suffix in ("py", "md", "json", "csv", "sql", "txt", "log"):
+        assert "*.%s" % suffix in text, ".gitattributes 缺少 *.%s 的 text eol=lf 声明" % suffix
+    assert "*.png" in text and "binary" in text, "PNG 必须声明为 binary，禁止行尾转换"
+
+
+def test_ext_gen_all_writes_lf_bytes(tmp_path, monkeypatch):
+    """EXT：gen_all 写盘必须是 LF 字节（Windows 上也不能被换成 CRLF）。"""
+    gen = _load_script("gen_all")
+    monkeypatch.setattr(gen, "ROOT", tmp_path)
+    assert gen.write_outputs() == 0
+
+    outputs = gen.build_outputs()
+    assert len(outputs) == 13, "导出物数量应为 13，实际 %d" % len(outputs)
+    for rel in outputs:
+        data = (tmp_path / rel).read_bytes()
+        assert b"\r\n" not in data, "%s 写盘后含 CRLF，跨平台不可复现" % rel
+        assert data == outputs[rel].encode("utf-8"), "%s 的磁盘字节与生成内容不一致" % rel
+
+
+def test_ext_gen_all_check_rejects_crlf_export(tmp_path, monkeypatch):
+    """EXT：把导出物换成 CRLF 版本后，--check 必须非 0（旧实现用 read_text 会假绿）。"""
+    gen = _load_script("gen_all")
+    monkeypatch.setattr(gen, "ROOT", tmp_path)
+    assert gen.write_outputs() == 0
+    assert gen.check_outputs() == 0, "刚生成的导出物应当通过校验"
+
+    victim = tmp_path / "export" / "event-object-dictionary.json"
+    crlf = victim.read_bytes().replace(b"\n", b"\r\n")
+    victim.write_bytes(crlf)
+    assert gen.check_outputs() != 0, "CRLF 版本必须被判为不一致（否则就是假绿）"
+
+
+def test_ext_gen_all_check_rejects_missing_export(tmp_path, monkeypatch):
+    """EXT：删掉任意一个导出物后，--check 必须非 0（缺失不能被静默忽略）。"""
+    gen = _load_script("gen_all")
+    monkeypatch.setattr(gen, "ROOT", tmp_path)
+    assert gen.write_outputs() == 0
+
+    (tmp_path / "docs" / "db-constraints.md").unlink()
+    assert gen.check_outputs() != 0, "导出物缺失时 --check 必须失败"
+
+
+def test_ext_pg16_url_validation_rejects_and_redacts():
+    """EXT：PG16_URL 形态校验必须拒绝非法 scheme，且任何输出都不回显口令。"""
+    pg = _load_script("pg16_verify")
+    secret = "".join(["S3cr3t", "Passw0rd"])   # 拼接构造，避免仓库自检把它当成真实口令
+
+    ok, why = pg._validate_url("mysql://user:" + secret + "@db.internal:3306/app")
+    assert ok is False, "非 postgresql/postgres 的 scheme 必须被拒绝"
+    assert "postgresql" in why, "错误说明应指出期望的 scheme"
+    assert secret not in why, "错误说明不得回显口令"
+
+    assert pg._validate_url("postgresql://db.internal:5432")[0] is False, "缺数据库名应被拒绝"
+    assert pg._validate_url("postgresql:///appdb")[0] is False, "缺主机名应被拒绝"
+    assert pg._validate_url("not-a-url")[0] is False, "没有 scheme 的串应被拒绝"
+
+    good = "postgresql://bob:" + secret + "@db.internal:5432/appdb?sslmode=require"
+    assert pg._validate_url(good)[0] is True
+    redacted = pg._redact_url(good)
+    assert secret not in redacted and "***" in redacted, "脱敏后的连接串不得含口令"
+
+
+def test_ext_pg16_cleanup_survives_unknown_roles():
+    """EXT：异常路径的清理在角色名仍为 None 时也不能抛错（否则会掩盖原始失败）。"""
+    pg = _load_script("pg16_verify")
+
+    class FakeCur:
+        def __init__(self):
+            self.executed = []
+
+        def execute(self, sql, params=None):
+            self.executed.append(sql)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    cur = FakeCur()
+    pg._drop_roles(cur, None, None, None)          # 不应抛错
+    assert cur.executed == [], "三个名字都是 None 时不应执行任何 DROP/REVOKE"
+    pg._cleanup(None)                              # 连接都没建起来时也不应抛错
+    assert "160000" in (pg.__doc__ or ""), "脚本必须硬断言 server_version_num >= 160000"
+
+
+def test_ext_fault_cleanup_script_present():
+    """EXT：异常路径清理的负向验证脚本必须存在，并真的查残留。"""
+    from pathlib import Path
+
+    src = (Path(__file__).resolve().parents[1] / "scripts" / "pg16_fault_cleanup.py").read_text(
+        encoding="utf-8")
+    assert "event_neg_runner_" in src, "需要一个只建角色、不能建表的临时身份"
+    assert "CREATEROLE" in src
+    assert "pg_roles where rolname like any" in src.lower(), "必须真的查 pg_roles 统计残留"
+

@@ -20,6 +20,14 @@
   信任边界：拥有 superuser / CREATEROLE 的 DBA 可以随意建角色、改触发器，属运维信任边界，
   不在本单的应用层防护范围内（本脚本自身正是以 superuser 建临时角色来演示）。
 
+连接串与运行前提：
+  - PG16_URL 先做形态校验（scheme 必须是 postgresql/postgres、必须有主机与库名），
+    不合法直接以非 0 退出并解释原因，**不静默跳过**；任何输出里的口令一律隐去；
+  - 连上后硬断言 server_version_num >= 160000，不是 PG16 就中止（本单判据只在 PG16 成立）；
+  - 无论正常结束、断言失败还是中途抛错，finally 统一幂等清理（DROP TABLE IF EXISTS +
+    DROP 三个临时角色），清理后立即查 pg_roles 证明零残留；清理自身失败只记日志，
+    不掩盖原始失败。
+
 临时角色的安全（可预测名 → 随机名 + 碰撞处理）：
   - 角色名后缀由 secrets.token_hex(4) 生成，每次运行不同，避免可预测性；
   - 建角色前先查 pg_roles：若同名角色已存在（上一轮异常残留），先按
@@ -50,6 +58,7 @@ import os
 import secrets
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -131,18 +140,22 @@ def _pick_roles(cur):
     raise RuntimeError("连续三次生成的临时角色名均与现存角色冲突，放弃本次验证")
 
 
-def _drop_roles(cur, compute_role: str, app_role: str, app_login: str) -> None:
+def _drop_roles(cur, compute_role=None, app_role=None, app_login=None) -> None:
     """幂等清理临时角色：先撤销 schema/成员依赖，再 DROP（严格按序）。
+
+    三个名字都允许为 None（失败发生在建角色之前时就是如此），None 一律跳过，
+    这样异常路径调用清理也不会因为拼接 SQL 报错而掩盖原始失败。
 
     顺序：REVOKE 成员(app FROM login) → REVOKE schema → DROP login → DROP app → DROP cw。
     GRANT USAGE ON SCHEMA public 会给角色留下依赖，直接 DROP ROLE 会报
     DependentObjectsStillExist，所以先 REVOKE；成员的授予关系也要先撤销。
     """
-    try:
-        cur.execute("REVOKE %s FROM %s" % (app_role, app_login))
-    except Exception:  # noqa: BLE001
-        pass
-    for role in (compute_role, app_role, app_login):
+    if app_role and app_login:
+        try:
+            cur.execute("REVOKE %s FROM %s" % (app_role, app_login))
+        except Exception:  # noqa: BLE001
+            pass
+    for role in [r for r in (compute_role, app_role, app_login) if r]:
         for stmt in (
             "REVOKE ALL ON SCHEMA public FROM " + role,
             "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM " + role,
@@ -151,7 +164,7 @@ def _drop_roles(cur, compute_role: str, app_role: str, app_login: str) -> None:
                 cur.execute(stmt)
             except Exception:  # noqa: BLE001
                 pass
-    for role in (app_login, app_role, compute_role):
+    for role in [r for r in (app_login, app_role, compute_role) if r]:
         cur.execute("DROP ROLE IF EXISTS " + role)
 
 
@@ -182,12 +195,102 @@ def _expect_ok(label, cur, sql, params=None, failures=None):
         return False
 
 
+def _first_line(exc) -> str:
+    """异常信息只取第一行，避免多行 traceback 刷屏。"""
+    return str(exc).splitlines()[0] if str(exc) else exc.__class__.__name__
+
+
+def _redact_url(url: str) -> str:
+    """把连接串里的口令换成 ***，只保留判断问题所需的 scheme/host/port/db。"""
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        port = ""
+        try:
+            if parts.port:
+                port = ":%d" % parts.port
+        except ValueError:
+            port = ":<bad-port>"
+        user = parts.username or ""
+        netloc = (user + ":***@" if user else "") + host + port
+        return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
+    except ValueError:
+        return "<无法解析的连接串>"
+
+
+def _validate_url(url: str):
+    """形态校验：返回 (是否可用, 原因)。原因里绝不包含口令或原始连接串。"""
+    if "://" not in url:
+        return False, "缺少 scheme，必须以 postgresql:// 或 postgres:// 开头"
+    try:
+        parts = urlsplit(url)
+    except ValueError as exc:
+        return False, "连接串无法解析（%s）" % _first_line(exc)
+    if parts.scheme not in ("postgresql", "postgres"):
+        return False, "scheme 必须是 postgresql:// 或 postgres://，实际是 %r" % (parts.scheme or "(空)",)
+    if not parts.hostname:
+        return False, "缺少主机名"
+    try:
+        parts.port
+    except ValueError:
+        return False, "端口不是合法整数"
+    if not parts.path or parts.path == "/":
+        return False, "缺少数据库名（路径为空）"
+    return True, ""
+
+
+def _cleanup(conn, compute_role=None, app_role=None, app_login=None) -> None:
+    """幂等清理：测试表 + 三个临时角色，正常/异常路径共用。
+
+    清理本身出错只记日志，绝不掩盖原始失败；角色名可能还是 None，_drop_roles 会跳过。
+    清理后立刻查 pg_roles 断言零残留，把结果打进日志（评审可据此复核）。
+    """
+    if conn is None:
+        return
+    names = [r for r in (compute_role, app_role, app_login) if r]
+    try:
+        with conn.cursor() as cur:
+            try:
+                cur.execute("DROP TABLE IF EXISTS " + TABLE)
+                log("[pg16] 清理：DROP TABLE IF EXISTS %s" % TABLE)
+            except Exception as exc:  # noqa: BLE001
+                log("[pg16] 清理测试表失败（忽略，不掩盖原始失败）：%s" % _first_line(exc))
+            if names:
+                try:
+                    _drop_roles(cur, compute_role, app_role, app_login)
+                    log("[pg16] 清理：已删除临时角色 %s（REVOKE 后再 DROP）" % ", ".join(names))
+                except Exception as exc:  # noqa: BLE001
+                    log("[pg16] 清理临时角色失败（忽略，不掩盖原始失败）：%s" % _first_line(exc))
+                try:
+                    cur.execute("select rolname from pg_roles where rolname = any(%s) order by 1", (names,))
+                    left = [row[0] for row in cur.fetchall()]
+                    log("[pg16] 残留检查：%s" % ("pg_roles 中已无这三个角色（零残留）" if not left
+                                                else "仍有残留 " + ", ".join(left)))
+                except Exception as exc:  # noqa: BLE001
+                    log("[pg16] 残留检查失败：%s" % _first_line(exc))
+    except Exception as exc:  # noqa: BLE001
+        log("[pg16] 清理阶段异常（忽略，不掩盖原始失败）：%s" % _first_line(exc))
+    finally:
+        try:
+            conn.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def main() -> int:
     url = os.environ.get("PG16_URL", "").strip()
     if not url:
         log("[pg16] 未设置 PG16_URL，跳过数据库层验证（本机无库环境下的正常行为）")
         log("[pg16] 设置示例：PG16_URL=postgresql://<user>:<password>@<host>:<port>/<db>")
         return 0
+
+    # 形态校验：不合法直接失败（不静默跳过），且只回显脱敏后的连接串
+    ok_url, why = _validate_url(url)
+    if not ok_url:
+        log("[pg16] FAIL：PG16_URL 形态校验未通过 —— %s" % why)
+        log("[pg16] 期望形如 postgresql://<user>:<password>@<host>:<port>/<db>；口令不会出现在任何输出中。")
+        return 1
+    log("[pg16] PG16_URL 形态校验通过：%s" % _redact_url(url))
 
     try:
         import psycopg
@@ -196,13 +299,25 @@ def main() -> int:
         return 2
 
     failures = []
-    conn = psycopg.connect(url, autocommit=True)
+    conn = None
     compute_role = app_role = app_login = None
     try:
+        try:
+            conn = psycopg.connect(url, autocommit=True)
+        except Exception as exc:  # noqa: BLE001
+            log("[pg16] FAIL：连接数据库失败：%s" % _first_line(exc))
+            return 1
         with conn.cursor() as cur:
             log("[pg16] 版本与扩展：")
+            cur.execute("show server_version_num")
+            version_num = int(cur.fetchone()[0])
             cur.execute("select version()")
             log("  " + cur.fetchone()[0])
+            log("  server_version_num = %d" % version_num)
+            if version_num < 160000:
+                log("[pg16] FAIL：本单的数据库层判据只在 PostgreSQL 16 及以上成立，当前 "
+                    "server_version_num=%d；未做任何写入即中止（不会留下临时对象）。" % version_num)
+                return 1
             cur.execute("select extname, extversion from pg_extension order by extname")
             log("  extensions: " + ", ".join("%s %s" % (n, v) for n, v in cur.fetchall()))
 
@@ -311,12 +426,9 @@ def main() -> int:
                                "UPDATE " + TABLE + " SET " + column + " = %(v)s", {"v": value}, failures)
             cur.execute("RESET ROLE")
 
-            log("[pg16] 清理：")
-            cur.execute("DROP TABLE IF EXISTS " + TABLE)
-            _drop_roles(cur, compute_role, app_role, app_login)
-            log("  已删除测试表与三个临时角色（REVOKE 后再 DROP）")
+            log("[pg16] 清理交由 finally 统一执行（正常与异常同一条路径，幂等）")
     finally:
-        conn.close()
+        _cleanup(conn, compute_role, app_role, app_login)
 
     if failures:
         log("[pg16] 失败项：")

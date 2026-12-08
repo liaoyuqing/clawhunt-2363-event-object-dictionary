@@ -6,6 +6,14 @@
     python scripts/gen_all.py --check    # 只校验现有导出物是否与字典一致（CI 用）
 
 导出物全部由字段字典生成，不手工维护；--check 在字典与导出物不一致时退出码非 0。
+
+字节口径（跨平台可复现的关键）：
+- 写入一律用 write_bytes，内容按 UTF-8 编码、行尾固定为 LF，绝不走 write_text 的
+  平台换行翻译（Windows 上 newline=None 会把 LF 变成 CRLF，导致 Linux 侧字节不同）；
+- --check 一律用 read_bytes 与 expected.encode("utf-8") 逐字节比对，不用 read_text ——
+  read_text 的 universal newlines 会把 CRLF 归一成 LF，Windows 上会「假绿」。
+仓库另有 .gitattributes（* text eol=lf / *.png binary）保证检出与入库都不改写行尾。
+
 """
 
 from __future__ import annotations
@@ -70,8 +78,9 @@ def write_outputs() -> int:
     for rel, content in outputs.items():
         target = ROOT / rel
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
-        print(f"[gen_all] 写入 {rel} ({len(content)} 字符)")
+        data = content.encode("utf-8")          # 行尾由生成器保证是 LF
+        target.write_bytes(data)                # 不经 write_text 的平台换行翻译
+        print(f"[gen_all] 写入 {rel} ({len(data)} 字节)")
     print(f"[gen_all] 完成，共 {len(outputs)} 个导出物")
     return 0
 
@@ -86,12 +95,16 @@ def check_outputs() -> int:
             print(f"[gen_all][check] 缺失：{rel}", file=sys.stderr)
             bad += 1
             continue
-        actual = target.read_text(encoding="utf-8")
-        if actual != expected:
-            print(f"[gen_all][check] 不一致：{rel}", file=sys.stderr)
+        expected_bytes = expected.encode("utf-8")
+        actual_bytes = target.read_bytes()      # 逐字节比对，CRLF 会被判为不一致
+        if actual_bytes != expected_bytes:
+            crlf = actual_bytes.count(b"\r\n")
+            print(f"[gen_all][check] 不一致：{rel}"
+                  f"（磁盘 {len(actual_bytes)} 字节 / CRLF {crlf} 个，期望 {len(expected_bytes)} 字节 / CRLF 0 个）",
+                  file=sys.stderr)
             bad += 1
         else:
-            print(f"[gen_all][check] 一致：{rel}")
+            print(f"[gen_all][check] 一致：{rel}（{len(expected_bytes)} 字节，行尾 LF）")
     if bad:
         print(f"[gen_all][check] 共 {bad} 个导出物与字典不一致，请重新运行 python scripts/gen_all.py",
               file=sys.stderr)

@@ -9,7 +9,7 @@
   1/8  单元测试（pytest）                 —— AC1 / AC2 / AC3 的逐条用例
   2/8  导出物生成（gen_all）              —— 字典 → JSON/CSV/MD/SQL
   3/8  导出物一致性校验（gen_all --check）—— 导出物与字典当前状态逐字节一致
-  4/8  PostgreSQL 16 数据库层验证（可选） —— AC2 的数据库层强制点
+  4/8  PostgreSQL 16 数据库层验证（可选） —— AC2 的数据库层强制点，含异常路径清理负向验证
   5/8  渲染 HTML 预览页（render_html）
   6/8  无头浏览器出图并校验 PNG 结构（screenshot）
   7/8  逐条 AC 对照日志（gen_ac_states）
@@ -30,6 +30,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 # Windows 控制台默认 GBK，强制 UTF-8 输出，避免中文日志编码报错
 for _stream in ("stdout", "stderr"):
@@ -66,6 +67,41 @@ FORBIDDEN_PATTERNS = [
 ]
 
 TEXT_SUFFIXES = {".py", ".md", ".json", ".sql", ".txt", ".csv", ".ini", ".yml", ".yaml", ".cfg", ".toml"}
+
+def scrub_db_target(text: str) -> str:
+    """把 PG16_URL 里的主机/端口/库名/账号换成中性标记。
+
+    数据库地址属于部署细节，不该随证据日志进入公开仓库；日志里保留连接串的形态
+    （postgresql://<db-user>:***@<db-host>:<db-port>/<db-name>）足够复核，又不泄露基础设施。
+    """
+    if not text:
+        return text
+    raw = os.environ.get("PG16_URL", "").strip()
+    if not raw:
+        return text
+    try:
+        parts = urlsplit(raw)
+    except ValueError:
+        return text
+    for secret in (parts.password, unquote(parts.password or "")):
+        if secret:
+            text = text.replace(secret, "<db-password>")
+    if parts.username:
+        text = text.replace(parts.username + ":", "<db-user>:")
+    host = parts.hostname or ""
+    if host:
+        text = text.replace(host, "<db-host>")
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    if port:
+        text = text.replace(":" + str(port), ":<db-port>")
+    dbname = parts.path.lstrip("/")
+    if dbname:
+        text = text.replace("/" + dbname, "/<db-name>")
+    return text
+
 
 def scrub_host_paths(text: str) -> str:
     """把日志里的本机绝对路径替换成中性标记，避免本机路径进入仓库证据文件。"""
@@ -207,8 +243,10 @@ def _sync_evidence(py: str) -> None:
         (ev / name).write_text(scrub_host_paths(_capture(argv, env)), encoding="utf-8")
     if env.get("PG16_URL"):
         (ev / "pg16-verify.log").write_text(
-            scrub_host_paths(_capture([py, "scripts/pg16_verify.py"], env)), encoding="utf-8")
-    print("[run_all] evidence/ 已同步 %d 份日志" % (len(jobs) + (1 if env.get("PG16_URL") else 0)),
+            scrub_db_target(scrub_host_paths(_capture([py, "scripts/pg16_verify.py"], env))), encoding="utf-8")
+        (ev / "pg16-fault-cleanup.log").write_text(
+            scrub_db_target(scrub_host_paths(_capture([py, "scripts/pg16_fault_cleanup.py"], env))), encoding="utf-8")
+    print("[run_all] evidence/ 已同步 %d 份日志" % (len(jobs) + (2 if env.get("PG16_URL") else 0)),
           flush=True)
 
 
@@ -260,12 +298,32 @@ def main() -> int:
 
     env = dict(os.environ)
     if env.get("PG16_URL"):
-        status, out = run_opt("步骤 4/8：PostgreSQL 16 数据库层验证（AC2 强制点）", "步骤 4/8 数据库层验证",
-                              [py, "scripts/pg16_verify.py"], env=env)
-        if status == "PASS":
-            # 数据库层证据与本次复跑逐字同源（清洗本机路径后落 docs/checks/）
-            (CHECKS / "pg16-verify.log").write_text(scrub_host_paths(out), encoding="utf-8")
-            print("[run_all] docs/checks/pg16-verify.log 已按本次真实输出刷新", flush=True)
+        # 步骤 4 两步同属数据库层：正向强制点验证 + 异常路径清理的负向验证。
+        # 第二条刻意制造一次真实失败（半权身份跑 pg16_verify），并在失败后证明零残留。
+        try:
+            ok1, out1, rc1 = run_step(
+                "步骤 4/8：PostgreSQL 16 数据库层验证（AC2 强制点）",
+                [py, "scripts/pg16_verify.py"], env=env)
+            ok2, out2, rc2 = run_step(
+                "步骤 4/8（续）：异常路径清理负向验证（中途失败必须零残留）",
+                [py, "scripts/pg16_fault_cleanup.py"], env=env)
+        except OSError as exc:
+            msg = "[run_all] WARN 无法启动数据库验证脚本：%s —— 本步 SKIP\n" % exc
+            print("\n" + msg, end="", flush=True)
+            record("步骤 4/8 数据库层验证", "SKIP", msg)
+        else:
+            out = out1 + ("\n" if not out1.endswith("\n") else "") + out2
+            if rc1 == 2 or rc2 == 2:
+                print("[run_all] WARN 依赖缺失，本步 SKIP（脚本退出码 2）", flush=True)
+                record("步骤 4/8 数据库层验证", "SKIP", out)
+            elif ok1 and ok2:
+                record("步骤 4/8 数据库层验证", "PASS", out)
+                # 数据库层证据与本次复跑逐字同源（清洗本机路径后落 docs/checks/）
+                (CHECKS / "pg16-verify.log").write_text(scrub_db_target(scrub_host_paths(out1)), encoding="utf-8")
+                (CHECKS / "pg16-fault-cleanup.log").write_text(scrub_db_target(scrub_host_paths(out2)), encoding="utf-8")
+                print("[run_all] docs/checks/pg16-verify.log 与 pg16-fault-cleanup.log 已刷新", flush=True)
+            else:
+                record("步骤 4/8 数据库层验证", "FAIL", out)
     else:
         out = "[run_all] 未设置 PG16_URL，跳过数据库层验证（SKIP，不算失败）\n"
         print("\n" + out, end="", flush=True)
@@ -323,7 +381,7 @@ def main() -> int:
                 fh.write("\n" + "#" * 78 + "\n")
                 fh.write("# %s -> %s\n" % (name, status))
                 fh.write("#" * 78 + "\n")
-                fh.write(scrub_host_paths(out))
+                fh.write(scrub_db_target(scrub_host_paths(out)))
                 if not out.endswith("\n"):
                     fh.write("\n")
             fh.write("\n# 总体结果：%s\n" % ("PASS" if all_ok else "FAIL"))
