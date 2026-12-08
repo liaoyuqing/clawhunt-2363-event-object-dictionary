@@ -1,0 +1,16 @@
+[pg16] 版本与扩展：
+  PostgreSQL 16.16 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 12.3.0 20230508 (Anolis OS 12.3.0-15), 64-bit
+  extensions: plpgsql 1.0, vector 0.8.7
+[pg16] 建表（字典生成的 DDL）：
+  CREATE TABLE / INDEX / TRIGGER 均执行成功
+[pg16] 插入一条测试活动：
+  INSERT 成功
+  [OK] 人工写 attended_count 被拒绝：system_computed field is read-only: attended_count, onsite_match_request_count, post_event_opportunity_count
+  [OK] 人工写 onsite_match_request_count 被拒绝：system_computed field is read-only: attended_count, onsite_match_request_count, post_event_opportunity_count
+  [OK] 人工写 post_event_opportunity_count 被拒绝：system_computed field is read-only: attended_count, onsite_match_request_count, post_event_opportunity_count
+  [OK] 系统计算任务写入成功：attended=86 match=34 opportunity=12
+  [OK] 人工写业务字段 title 成功（触发器只拦计算列）
+  [OK] 非法状态 被 CHECK 约束拒绝：new row for relation "event_dict_verify_event" violates check constraint "ck_event_dict_verify_event_status_enum"
+  [OK] 非法类型 被 CHECK 约束拒绝：new row for relation "event_dict_verify_event" violates check constraint "ck_event_dict_verify_event_type_enum"
+[pg16] 已清理自建表 event_dict_verify_event
+[pg16] 全部数据库层断言通过

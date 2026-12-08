@@ -119,7 +119,7 @@ docs/checks/        证据：复跑日志、逐条 AC 对照日志
   **数据库层**（触发器拦人工 UPDATE，计算任务用会话开关放行）、
   **应用角色权限层**（数据库角色只读）。
 - 判据命令：`python -m pytest -k "ac2" -v`；数据库层见 `python scripts/pg16_verify.py`
-- 证据：`docs/system-computed-fields.md`、`docs/checks/pg16-verify.log`
+- 证据：`docs/system-computed-fields.md`、`evidence/pg16-verify.log`
 
 ### AC3 字段属性完整
 
