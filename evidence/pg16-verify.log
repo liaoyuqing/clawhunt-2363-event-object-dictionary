@@ -2,9 +2,16 @@
   PostgreSQL 16.16 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 12.3.0 20230508 (Anolis OS 12.3.0-15), 64-bit
   extensions: plpgsql 1.0, vector 0.8.7
 [pg16] 清理环境（幂等）：
-  已清理旧的测试表与临时角色
-[pg16] 建表（字典生成的 DDL，含角色/触发器/最小授权）：
+  本次随机临时角色：
+    compute_writer = event_compute_writer_92dc6255
+    app_role       = event_app_role_92dc6255
+    app_login      = event_app_login_92dc6255
+[pg16] 建表（字典生成的 DDL，含触发器/最小授权；DDL 幂等创建 cw/app）：
   DDL 执行成功（角色 + 表 + 索引 + 触发器 + 授权）
+[pg16] 已创建应用登录角色 event_app_login_92dc6255，并 GRANT event_app_role_92dc6255 TO event_app_login_92dc6255（不授予 event_compute_writer_92dc6255）
+[pg16] 授权模型不变量断言（应用侧不得是计算角色成员）：
+  app_role 是 compute_writer 成员？ False（期望 False）
+  app_login 对 compute_writer 有 USAGE？ False（期望 False）
 [pg16] 插入一条测试活动（超级用户写入，触发器对超管放行）：
   INSERT 成功
 [pg16] [负向-列权限层] 应用角色直接 UPDATE 计算列：
@@ -16,7 +23,14 @@
   [OK] 应用角色在旧开关为 on 时写 attended_count 被拒绝：system_computed field is read-only: attended_count, onsite_match_request_count, post_event_opportunity_count
   [OK] 应用角色在旧开关为 on 时写 onsite_match_request_count 被拒绝：system_computed field is read-only: attended_count, onsite_match_request_count, post_event_opportunity_count
   [OK] 应用角色在旧开关为 on 时写 post_event_opportunity_count 被拒绝：system_computed field is read-only: attended_count, onsite_match_request_count, post_event_opportunity_count
-[pg16] [正向] SET ROLE event_compute_writer_v2363 后写计算列：
+[pg16] [负向-自提权] 应用登录角色先 SET ROLE 应用角色（成员，允许），
+  再尝试 SET ROLE 计算角色（非成员，应被拒）：
+  SESSION AUTHORIZATION 后 session_user = event_app_login_92dc6255
+  [OK] 应用登录角色 SET ROLE 应用角色（合法继承） 成功
+  SET ROLE 应用角色后 current_user = event_app_role_92dc6255
+  [OK] 应用角色 SET ROLE 计算角色（自提权） 被拒绝：permission denied to set role "event_compute_writer_92dc6255"
+  当前有效角色对计算角色的 USAGE = False（期望 False）
+[pg16] [正向] SET ROLE event_compute_writer_92dc6255 后写计算列：
   [OK] 计算角色写三个计算列 成功
   写入后读回：attended=86 match=34 opportunity=12
 [pg16] [正向] 应用角色写业务字段 title：
@@ -25,5 +39,5 @@
   [OK] 非法状态 被拒绝：new row for relation "event_dict_verify_event" violates check constraint "ck_event_dict_verify_event_status_enum"
   [OK] 非法类型 被拒绝：new row for relation "event_dict_verify_event" violates check constraint "ck_event_dict_verify_event_type_enum"
 [pg16] 清理：
-  已删除测试表与两个临时角色
+  已删除测试表与三个临时角色（REVOKE 后再 DROP）
 [pg16] 全部数据库层断言通过

@@ -122,8 +122,17 @@ def main() -> int:
         "已验证（最坏误配模拟）：system_computed field is read-only",
         "docs/checks/pg16-verify.log")
     add("AC2", "角色强制判定方式", "触发器用 pg_has_role(current_user,'event_compute_writer','USAGE') 判定，非会话开关",
-        "已验证：DDL 内 pg_has_role 生效、源码无 allow_computed_write/SET LOCAL",
+        "已验证：DDL 内 pg_has_role 生效；源码仅在负向用例里 SET 旧开关以证明其无效",
         "export/event-schema.sql")
+    add("AC2", "应用角色自提权被拒（SET ROLE）", "应用角色 SET ROLE 计算角色 → permission denied to set role",
+        "已验证：应用角色 SET ROLE event_compute_writer_<随机> 被拒（未授权成员无法自提权）",
+        "docs/checks/pg16-verify.log")
+    add("AC2", "授权模型不变量", "应用角色不是计算角色成员；应用登录角色对计算角色无 USAGE",
+        "已验证：pg_has_role(app,w,USAGE)=False；pg_has_role(login,w,USAGE)=False",
+        "docs/checks/pg16-verify.log")
+    add("AC2", "临时角色随机化", "角色名带 secrets.token_hex(4) 随机后缀，建前查 pg_roles，清理先 REVOKE 再 DROP",
+        "已验证：每次运行角色名不同；清理顺序 DROP TABLE → REVOKE → DROP login → DROP app",
+        "scripts/pg16_verify.py")
     add("AC2", "系统计算任务可写入", "SET ROLE event_compute_writer 后写入成功",
         "已验证：attended=86 match=34 opportunity=12",
         "docs/checks/pg16-verify.log")

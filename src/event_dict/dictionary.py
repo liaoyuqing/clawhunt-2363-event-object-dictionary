@@ -1052,7 +1052,8 @@ DB_CONSTRAINTS = [
     ("IDX event_topic_tags_gin", "CREATE INDEX ON event USING GIN (topic_tags)"),
     ("TRG event_reject_manual_metric_write",
      "CREATE TRIGGER ... 当非 event_compute_writer 成员（pg_has_role(current_user,...,'USAGE') 为假）"
-     "UPDATE 计算列时 RAISE EXCEPTION 'system_computed field is read-only'"),
+     "UPDATE 计算列时 RAISE EXCEPTION 'system_computed field is read-only'；"
+     "成员资格即授权（被授予该角色的角色可 SET ROLE 进入），故应用角色必须不是其成员"),
 ]
 
 

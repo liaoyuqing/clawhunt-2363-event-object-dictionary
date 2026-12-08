@@ -150,8 +150,29 @@
     "AC": "AC2",
     "判据项": "角色强制判定方式",
     "期望值": "触发器用 pg_has_role(current_user,'event_compute_writer','USAGE') 判定，非会话开关",
-    "实测值": "已验证：DDL 内 pg_has_role 生效、源码无 allow_computed_write/SET LOCAL",
+    "实测值": "已验证：DDL 内 pg_has_role 生效；源码仅在负向用例里 SET 旧开关以证明其无效",
     "证据文件": "export/event-schema.sql"
+  },
+  {
+    "AC": "AC2",
+    "判据项": "应用角色自提权被拒（SET ROLE）",
+    "期望值": "应用角色 SET ROLE 计算角色 → permission denied to set role",
+    "实测值": "已验证：应用角色 SET ROLE event_compute_writer_<随机> 被拒（未授权成员无法自提权）",
+    "证据文件": "docs/checks/pg16-verify.log"
+  },
+  {
+    "AC": "AC2",
+    "判据项": "授权模型不变量",
+    "期望值": "应用角色不是计算角色成员；应用登录角色对计算角色无 USAGE",
+    "实测值": "已验证：pg_has_role(app,w,USAGE)=False；pg_has_role(login,w,USAGE)=False",
+    "证据文件": "docs/checks/pg16-verify.log"
+  },
+  {
+    "AC": "AC2",
+    "判据项": "临时角色随机化",
+    "期望值": "角色名带 secrets.token_hex(4) 随机后缀，建前查 pg_roles，清理先 REVOKE 再 DROP",
+    "实测值": "已验证：每次运行角色名不同；清理顺序 DROP TABLE → REVOKE → DROP login → DROP app",
+    "证据文件": "scripts/pg16_verify.py"
   },
   {
     "AC": "AC2",
@@ -276,7 +297,7 @@
     "AC": "边界",
     "判据项": "用例总数",
     "期望值": "pytest 收集到的用例数",
-    "实测值": "收集到 62 个用例（tests/test_event_dictionary.py: 62）",
+    "实测值": "收集到 65 个用例（tests/test_event_dictionary.py: 65）",
     "证据文件": "docs/checks/run-all-*.log"
   }
 ]

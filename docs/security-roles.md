@@ -41,19 +41,30 @@ RAISE EXCEPTION 'system_computed field is read-only: ...';
 ```
 
 - `current_user` 是当前**有效角色**，随 `SET ROLE` 变化（`session_user` 才是登录角色）。
-- `pg_has_role(..., 'USAGE')` 是数据库引擎级的角色隶属检查——应用角色即使自行
-  `SET` 任何 GUC / 会话参数，也拿不到 `event_compute_writer` 的成员资格，无从绕过。
-  这消除了旧式「会话开关被打开即放行」的竞态与提权面。
+- `pg_has_role(..., 'USAGE')` 是数据库引擎级的角色隶属检查，等价于「是该角色成员或可
+  `SET ROLE` 进入」。**这正是授权模型的边界**：任何被授予 `event_compute_writer` 成员资格的
+  角色都可以 `SET ROLE` 进入并写计算列——这是设计本意（计算任务专用），不是漏洞。
+- 因此关键不变量是：**应用角色 / 应用登录角色都不是 `event_compute_writer` 的成员**，
+  它们无法靠 `SET ROLE` 自提权。第 4 节用例 2 用真实 `permission denied` 证明这一点。
+- 应用角色即使自行 `SET` 任何 GUC / 会话参数，也拿不到 `event_compute_writer` 的成员资格，
+  无从绕过；这消除了旧式「会话开关被打开即放行」的竞态与提权面。
 - 列级授权再加一层：应用角色对计算列没有 UPDATE 权限，裸写会在权限层直接被拒。
+- **信任边界**：拥有 `superuser` / `CREATEROLE` 的 DBA 可任意建角色、改触发器，
+  属运维信任边界，不在本单应用层防护范围（验证脚本本身即以超级用户建临时角色演示）。
 
 ## 4. 实证
 
-`scripts/pg16_verify.py` 在真实 PostgreSQL 16 上跑负向安全用例：
+`scripts/pg16_verify.py` 在真实 PostgreSQL 16 上跑负向安全用例。临时角色名带
+`secrets.token_hex(4)` 随机后缀（建前查 `pg_roles`，同名残留按 `REVOKE → DROP` 清理后重建）：
 
-1. 应用角色裸写计算列 → 权限层 `permission denied`；
-2. 先给应用角色临时授予计算列 UPDATE（最坏误配），应用角色
+1. 断言不变量：应用角色不是计算角色成员、应用登录角色对计算角色无 USAGE（均 False）；
+2. 应用角色裸写计算列 → 权限层 `permission denied`；
+3. 先给应用角色临时授予计算列 UPDATE（最坏误配），应用角色
    `SET event.allow_computed_write='on'`（旧开关能 SET 成功）后写计算列 → 仍被触发器拒绝；
-3. `SET ROLE event_compute_writer` 后写入成功（86 / 34 / 12）；
-4. 应用角色写业务字段 `title` 成功。
+4. 应用登录角色 `SET ROLE` 应用角色（合法继承）成功，再 `SET ROLE` 计算角色
+   → `permission denied to set role`（未授权成员无法自提权）；
+5. `SET ROLE event_compute_writer` 后写入成功（86 / 34 / 12）；
+6. 应用角色写业务字段 `title` 成功；非法枚举被 CHECK 拒绝；
+7. 清理顺序：`DROP TABLE → REVOKE → DROP 登录角色 → DROP 业务角色`。
 
 输出见 `docs/checks/pg16-verify.log`。

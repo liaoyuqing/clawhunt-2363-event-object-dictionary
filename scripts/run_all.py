@@ -5,13 +5,20 @@
     python scripts/run_all.py            # 复跑并写日志
     python scripts/run_all.py --no-log   # 只跑，不写日志文件
 
-链路（任何一步失败即整体失败，退出码非 0）：
-  1. 单元测试（pytest）                 —— AC1 / AC2 / AC3 的逐条用例
-  2. 导出物生成与一致性校验（gen_all）  —— 字典与文档/JSON/SQL 同源
-  3. PostgreSQL 16 数据库层验证（可选）  —— AC2 的数据库层强制点
-  4. 汇总核对（AC 覆盖 + 禁词扫描）     —— 交付前的自检
+链路共 8 个步骤（编号 1/8 … 8/8，任何一步 FAIL 即整体失败，退出码非 0）：
+  1/8  单元测试（pytest）                 —— AC1 / AC2 / AC3 的逐条用例
+  2/8  导出物生成（gen_all）              —— 字典 → JSON/CSV/MD/SQL
+  3/8  导出物一致性校验（gen_all --check）—— 导出物与字典当前状态逐字节一致
+  4/8  PostgreSQL 16 数据库层验证（可选） —— AC2 的数据库层强制点
+  5/8  渲染 HTML 预览页（render_html）
+  6/8  无头浏览器出图并校验 PNG 结构（screenshot）
+  7/8  逐条 AC 对照日志（gen_ac_states）
+  8/8  禁词扫描（交付前自检）
 
-第 3 步需要环境变量 PG16_URL；未设置则跳过（不算失败），输出里会写明已跳过。
+可选步骤在缺依赖时安全跳过，并显式标记为 SKIP（绝不当成静默 PASS）：
+  - 第 4 步需要环境变量 PG16_URL；未设置则 SKIP；
+  - 第 6 步需要本机 Edge/Chrome（headless）与 Pillow；缺失则 SKIP 并打印 WARN，
+    不阻塞其余步骤（无浏览器的最小复跑仍能跑完 1/8、2/8、3/8、7/8、8/8）。
 """
 
 from __future__ import annotations
@@ -60,7 +67,6 @@ FORBIDDEN_PATTERNS = [
 
 TEXT_SUFFIXES = {".py", ".md", ".json", ".sql", ".txt", ".csv", ".ini", ".yml", ".yaml", ".cfg", ".toml"}
 
-
 def scrub_host_paths(text: str) -> str:
     """把日志里的本机绝对路径替换成中性标记，避免本机路径进入仓库证据文件。"""
     if not text:
@@ -99,7 +105,7 @@ def run_step(title: str, argv, env=None) -> tuple:
     print(proc.stdout, end="", flush=True)
     ok = proc.returncode == 0
     print("[run_all] -> %s (exit=%d)" % ("PASS" if ok else "FAIL", proc.returncode), flush=True)
-    return ok, proc.stdout
+    return ok, proc.stdout, proc.returncode
 
 
 def scan_forbidden() -> tuple:
@@ -151,7 +157,7 @@ def _sync_evidence(py: str) -> None:
         ("pytest.log", [py, "-m", "pytest", "-v", "--tb=short"]),
         ("gen-all.log", [py, "scripts/gen_all.py"]),
         ("gen-all-check.log", [py, "scripts/gen_all.py", "--check"]),
-        ("screenshot.log", [py, "scripts/screenshot.py"]),
+        ("screenshot.log", [py, "scripts/screenshot.py"]),  # minimal 下会记录 SKIP 文本，仍是真实输出
         ("ac-states.log", [py, "scripts/gen_ac_states.py"]),
     ]
     for name, argv in jobs:
@@ -166,67 +172,93 @@ def _sync_evidence(py: str) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description="一键复跑：测试 + 导出物 + 数据库层验证 + 自检")
     ap.add_argument("--no-log", action="store_true", help="不写日志文件")
+    ap.add_argument("--minimal", action="store_true",
+                    help="最小复跑：跳过依赖浏览器的渲染/出图步骤（5/8、6/8），其余照跑")
     args = ap.parse_args()
 
     CHECKS.mkdir(parents=True, exist_ok=True)
     py = sys.executable
     steps = []
-    all_ok = True
 
-    ok, out = run_step("步骤 1/5：单元测试（AC1 / AC2 / AC3 逐条用例）", [py, "-m", "pytest", "-v", "--tb=short"])
-    steps.append(("步骤 1/5 单元测试", ok, out))
-    all_ok = all_ok and ok
+    def record(name: str, status: str, out: str) -> None:
+        """记录一步结果；status 取 PASS / FAIL / SKIP，只有 FAIL 影响总体成败。"""
+        steps.append((name, status, out))
 
-    ok, out = run_step("步骤 2/5：生成导出物（字典 → JSON/CSV/MD/SQL）", [py, "scripts/gen_all.py"])
-    steps.append(("步骤 2/5 生成导出物", ok, out))
-    all_ok = all_ok and ok
+    def run_opt(title: str, name: str, argv) -> None:
+        """跑一个可选步骤：依赖缺失（脚本退出码 2）或无法启动时显式 SKIP（打印 WARN），
+        绝不当成静默 PASS；只有真正的执行失败（退出码 1）才记 FAIL。"""
+        try:
+            ok, out, rc = run_step(title, argv)
+        except OSError as exc:
+            out = ("[run_all] WARN 无法启动 %r：%s —— 本步 SKIP（不算失败，但也不计为 PASS）\n"
+                   % (py, exc))
+            print("\n" + out, end="", flush=True)
+            record(name, "SKIP", out)
+            return
+        if rc == 2:
+            print("[run_all] WARN 依赖缺失，本步 SKIP（脚本退出码 2）", flush=True)
+            record(name, "SKIP", out)
+        elif ok:
+            record(name, "PASS", out)
+        else:
+            record(name, "FAIL", out)
 
-    ok, out = run_step("步骤 2b/5：校验导出物与字典一致", [py, "scripts/gen_all.py", "--check"])
-    steps.append(("步骤 2b/5 导出物一致性", ok, out))
-    all_ok = all_ok and ok
+    ok, out, _rc = run_step("步骤 1/8：单元测试（AC1 / AC2 / AC3 逐条用例）",
+                            [py, "-m", "pytest", "-v", "--tb=short"])
+    record("步骤 1/8 单元测试", "PASS" if ok else "FAIL", out)
+
+    ok, out, _rc = run_step("步骤 2/8：生成导出物（字典 → JSON/CSV/MD/SQL）", [py, "scripts/gen_all.py"])
+    record("步骤 2/8 生成导出物", "PASS" if ok else "FAIL", out)
+
+    ok, out, _rc = run_step("步骤 3/8：校验导出物与字典一致", [py, "scripts/gen_all.py", "--check"])
+    record("步骤 3/8 导出物一致性", "PASS" if ok else "FAIL", out)
 
     env = dict(os.environ)
     if env.get("PG16_URL"):
-        ok, out = run_step("步骤 3/5：PostgreSQL 16 数据库层验证（AC2 强制点）",
-                           [py, "scripts/pg16_verify.py"], env=env)
+        ok, out, _rc = run_step("步骤 4/8：PostgreSQL 16 数据库层验证（AC2 强制点）",
+                                [py, "scripts/pg16_verify.py"], env=env)
+        record("步骤 4/8 数据库层验证", "PASS" if ok else "FAIL", out)
+        # 数据库层证据与本次复跑逐字同源（清洗本机路径后落 docs/checks/）
+        (CHECKS / "pg16-verify.log").write_text(scrub_host_paths(out), encoding="utf-8")
+        print("[run_all] docs/checks/pg16-verify.log 已按本次真实输出刷新", flush=True)
     else:
-        out = "[run_all] 未设置 PG16_URL，跳过数据库层验证（不算失败）\n"
+        out = "[run_all] 未设置 PG16_URL，跳过数据库层验证（SKIP，不算失败）\n"
         print("\n" + out, end="", flush=True)
-        ok = True
-    steps.append(("步骤 3/5 数据库层验证", ok, out))
-    all_ok = all_ok and ok
+        record("步骤 4/8 数据库层验证", "SKIP", out)
 
-    ok, out = run_step("步骤 3b/5：渲染 HTML 预览页（出图用）", [py, "scripts/render_html.py"])
-    steps.append(("步骤 3b/5 渲染预览页", ok, out))
-    all_ok = all_ok and ok
-
-    ok, out = run_step("步骤 3c/5：无头浏览器出图并校验 PNG 结构", [py, "scripts/screenshot.py"])
-    steps.append(("步骤 3c/5 出图与 PNG 校验", ok, out))
-    all_ok = all_ok and ok
-
-    ok, out = run_step("步骤 3d/5：生成逐条 AC 对照日志", [py, "scripts/gen_ac_states.py"])
-    steps.append(("步骤 3d/5 AC 对照日志", ok, out))
-    all_ok = all_ok and ok
+    if args.minimal:
+        skip_msg = "[run_all] --minimal 生效：跳过依赖浏览器/渲染的步骤（SKIP，不算失败）\n"
+        print("\n" + skip_msg, end="", flush=True)
+        record("步骤 5/8 渲染预览页", "SKIP", skip_msg)
+        record("步骤 6/8 出图与 PNG 校验", "SKIP", skip_msg)
+    else:
+        run_opt("步骤 5/8：渲染 HTML 预览页（出图用）", "步骤 5/8 渲染预览页",
+                [py, "scripts/render_html.py"])
+        run_opt("步骤 6/8：无头浏览器出图并校验 PNG 结构", "步骤 6/8 出图与 PNG 校验",
+                [py, "scripts/screenshot.py"])
+    run_opt("步骤 7/8：生成逐条 AC 对照日志", "步骤 7/8 AC 对照日志",
+            [py, "scripts/gen_ac_states.py"])
 
     hits, scanned = scan_forbidden()
     print("\n" + "=" * 78, flush=True)
-    print("[run_all] 步骤 4/5：禁词扫描（扫描 %d 个文本文件）" % scanned, flush=True)
+    print("[run_all] 步骤 8/8：禁词扫描（扫描 %d 个文本文件）" % scanned, flush=True)
     print("=" * 78, flush=True)
     if hits:
         for h in hits:
             print("  [HIT] " + h, flush=True)
         print("[run_all] -> FAIL（命中 %d 处）" % len(hits), flush=True)
-        steps.append(("步骤 4/5 禁词扫描", False, "\n".join(hits)))
-        all_ok = False
+        record("步骤 8/8 禁词扫描", "FAIL", "\n".join(hits))
     else:
         print("[run_all] 未命中任何禁词", flush=True)
         print("[run_all] -> PASS", flush=True)
-        steps.append(("步骤 4/5 禁词扫描", True, "未命中任何禁词（扫描 %d 个文本文件）" % scanned))
+        record("步骤 8/8 禁词扫描", "PASS", "未命中任何禁词（扫描 %d 个文本文件）" % scanned)
+
+    all_ok = all(status != "FAIL" for _n, status, _o in steps)
 
     print("\n" + "=" * 78, flush=True)
-    print("[run_all] 汇总：", flush=True)
-    for name, ok, _out in steps:
-        print("  %-28s %s" % (name, "PASS" if ok else "FAIL"), flush=True)
+    print("[run_all] 汇总（共 %d 步）：" % len(steps), flush=True)
+    for name, status, _out in steps:
+        print("  %-28s %s" % (name, status), flush=True)
     print("[run_all] 总体：%s" % ("PASS" if all_ok else "FAIL"), flush=True)
     print("=" * 78, flush=True)
 
@@ -240,16 +272,15 @@ def main() -> int:
             fh.write("# 一键复跑日志 clawhunt-2363-event-object-dictionary\n")
             fh.write("# UTC 时间：%s\n" % datetime.now(timezone.utc).isoformat())
             fh.write("# Python：%s\n" % sys.version.replace("\n", " "))
-            for name, ok, out in steps:
+            for name, status, out in steps:
                 fh.write("\n" + "#" * 78 + "\n")
-                fh.write("# %s -> %s\n" % (name, "PASS" if ok else "FAIL"))
+                fh.write("# %s -> %s\n" % (name, status))
                 fh.write("#" * 78 + "\n")
                 fh.write(scrub_host_paths(out))
                 if not out.endswith("\n"):
                     fh.write("\n")
             fh.write("\n# 总体结果：%s\n" % ("PASS" if all_ok else "FAIL"))
         print("[run_all] 日志已写入 %s" % log_path.relative_to(ROOT).as_posix(), flush=True)
-        # 只保留最近 3 份复跑日志，避免仓库里堆积历史日志
         old_logs = sorted(CHECKS.glob("run-all-*.log"))
         for stale in old_logs[:-3]:
             try:

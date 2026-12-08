@@ -6,7 +6,12 @@
     # 产物：docs/checks/preview-*.png
 
 只用本机已安装的浏览器，不需要联网，不引用任何外部资源。
-找不到浏览器时脚本跳过（退出码 0）并写明原因，便于无浏览器环境跑一键复跑。
+
+依赖：本机 Edge/Chrome（headless）+ Pillow（用于二次解码校验 PNG 像素）。
+退出码约定（供 run_all 区分 SKIP 与 FAIL）：
+  0 全部截图生成并通过结构 + Pillow 双重校验；
+  1 有页面出图失败或校验不通过（真实失败）；
+  2 依赖缺失（找不到浏览器或 Pillow 未安装）—— 显式 SKIP，绝不当成 PASS。
 """
 
 from __future__ import annotations
@@ -117,6 +122,16 @@ def validate_png(path: Path) -> str:
         width, height, len(data), ",".join(sorted(set(types))))
 
 
+def pil_verify(path: Path) -> str:
+    """用 Pillow 真正解码一次，确认像素可解、尺寸与结构一致（依赖缺失时抛 ImportError）。"""
+    from PIL import Image  # 延迟导入，缺 Pillow 时由 main 统一转成 SKIP
+    with Image.open(path) as im:
+        im.load()
+        w, h = im.size
+        mode = im.mode
+    return "Pillow 解码通过（%dx%d，mode=%s）" % (w, h, mode)
+
+
 def shoot(browser: str, page: str, out_name: str, height: int, profile: str) -> str:
     target = CHECKS / out_name
     if target.exists():
@@ -134,17 +149,26 @@ def shoot(browser: str, page: str, out_name: str, height: int, profile: str) -> 
                    timeout=180, check=False)
     for _ in range(60):
         if target.exists() and target.stat().st_size > 1000:
-            return validate_png(target)
+            struct_desc = validate_png(target)
+            pil_desc = pil_verify(target)
+            return struct_desc + "；" + pil_desc
         time.sleep(0.4)
     raise RuntimeError("截图未生成：" + out_name)
 
 
 def main() -> int:
     CHECKS.mkdir(parents=True, exist_ok=True)
+    # 依赖 1：Pillow（用于把生成的 PNG 真正解码一次）
+    try:
+        import PIL  # noqa: F401
+    except ImportError:
+        print("[screenshot] WARN 未安装 Pillow，无法解图校验 —— 本步 SKIP（退出码 2，不算通过）")
+        return 2
+    # 依赖 2：本机 Edge/Chrome
     browser = find_browser()
     if not browser:
-        print("[screenshot] 未找到本机 Edge/Chrome，跳过出图（不算失败）")
-        return 0
+        print("[screenshot] WARN 未找到本机 Edge/Chrome headless —— 本步 SKIP（退出码 2，不算通过）")
+        return 2
     print("[screenshot] 使用浏览器：" + Path(browser).name)
     failed = []
     for page, out_name, height in SHOTS:

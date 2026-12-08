@@ -4,32 +4,50 @@
 用法：
     PG16_URL=postgresql://<user>:<password>@<host>:<port>/<db> python scripts/pg16_verify.py
 
-连接串只从环境变量读，**不写进仓库**。缺环境变量时脚本跳过并退出码 0，
-并在输出里说明「未执行数据库层验证」，便于在无库环境里跑全套一键复跑。
+连接串只从环境变量读，**不写进仓库、不写进日志、不打印**。缺环境变量时脚本跳过并退出码 0，
+输出里说明「未执行数据库层验证」，便于在无库环境里跑全套一键复跑。
 
-安全模型（本脚本的核心验证目标）：
-  系统计算列由「数据库角色」强制保护，而不是会话级开关。
-  只有 event_compute_writer 角色成员可写计算列；应用角色即使自行
-  SET 任何会话参数（包括旧版曾用的 event.allow_computed_write）也无法绕过。
+安全模型（本脚本验证的核心，也是授权模型本身的自证）：
+  系统计算列的写权限由「数据库角色隶属」强制，而不是会话级开关。
+  只有 event_compute_writer（本脚本用随机后缀的临时角色）的成员可写计算列。
+  触发器用 pg_has_role(current_user, '<compute_writer>', 'USAGE') 判定：
+  - current_user 是「当前有效角色」，SET ROLE 之后随之变化；
+  - USAGE 等价于「是成员 or 可 SET ROLE 进入」——这正是授权模型的边界：
+    **任何被授予 event_compute_writer 成员资格的角色都可 SET ROLE 进入并写计算列**，
+    这是设计本意（计算任务专用），而不是漏洞；
+  - 因此关键不变量是：**应用登录角色/应用角色都不是 event_compute_writer 的成员**，
+    它们无法 SET ROLE 自提权。本脚本用真实负向用例证明这一点。
+  信任边界：拥有 superuser / CREATEROLE 的 DBA 可以随意建角色、改触发器，属运维信任边界，
+  不在本单的应用层防护范围内（本脚本自身正是以 superuser 建临时角色来演示）。
+
+临时角色的安全（可预测名 → 随机名 + 碰撞处理）：
+  - 角色名后缀由 secrets.token_hex(4) 生成，每次运行不同，避免可预测性；
+  - 建角色前先查 pg_roles：若同名角色已存在（上一轮异常残留），先按
+    「REVOKE → DROP」顺序清理再重建；三次候选均冲突则报错退出；
+  - 清理顺序固定为：DROP TABLE → REVOKE schema/成员 → DROP 登录角色 → DROP 业务角色。
 
 实测内容：
-  1. 建两个临时角色（带 _v2363 后缀，跑完 DROP，不污染共享库）：
-     event_compute_writer_v2363（计算任务）、event_app_role_v2363（应用）；
-  2. 用字典生成的 DDL 建表（含角色、触发器、表级最小授权）；
+  1. 用随机后缀建三个临时角色（跑完全部 DROP，不污染共享库）：
+     <cw> 计算任务角色、<app> 应用角色、<login> 应用登录角色（NOLOGIN）；
+     并断言 app/login 都不是 cw 的成员；
+  2. 用字典生成的 DDL 建表（含触发器、表级最小授权；DDL 幂等创建 cw/app）；
   3. 插入一条活动；
-  4. [负向-列权限层] 应用角色 UPDATE 计算列 → 被拒绝（无列级 UPDATE 权限）；
+  4. [负向-列权限层] 应用角色 UPDATE 计算列 → permission denied（无列级 UPDATE 权限）；
   5. [负向-触发器层] 先给应用角色临时授予计算列 UPDATE（模拟最坏误配），
-     应用角色再 SET event.allow_computed_write = 'on'（旧开关已不存在/无效），
+     应用角色再 SET event.allow_computed_write = 'on'（旧开关能 SET、但无效），
      然后 UPDATE 计算列 → 仍被触发器拒绝，证明会话开关无法绕过角色强制；
-  6. [正向] SET ROLE event_compute_writer_v2363 后写计算列 → 成功；
-  7. 应用角色 UPDATE 业务字段（title）→ 成功（触发器只拦计算列，不误伤业务字段）；
-  8. 应用角色/计算角色写非法状态、非法类型 → 被 CHECK 约束拒绝；
-  9. 清理：DROP TABLE + DROP 两个临时角色（幂等，先删表再删角色）。
+  6. [负向-自提权] 应用登录角色 SET ROLE 应用角色（成员，允许）→ 再 SET ROLE 计算角色
+     → permission denied（证明未授权角色无法靠 SET ROLE 自提权）；
+  7. [正向] SET ROLE 计算角色后写计算列 → 成功；
+  8. 应用角色 UPDATE 业务字段（title）→ 成功（触发器只拦计算列，不误伤业务字段）；
+  9. 应用/计算角色写非法状态、非法类型 → 被 CHECK 约束拒绝；
+ 10. 清理：DROP TABLE + 按序 DROP 三个临时角色（幂等，先 REVOKE 再 DROP）。
 """
 
 from __future__ import annotations
 
 import os
+import secrets
 import sys
 from pathlib import Path
 
@@ -39,10 +57,6 @@ sys.path.insert(0, str(ROOT / "src"))
 from event_dict.sql import render_full_ddl  # noqa: E402
 
 TABLE = "event_dict_verify_event"
-
-# 带后缀的临时角色名：避免污染共享库、可安全 DROP
-COMPUTE_ROLE = "event_compute_writer_v2363"
-APP_ROLE = "event_app_role_v2363"
 
 COMPUTED_COLUMNS = (
     "attended_count",
@@ -94,22 +108,50 @@ INSERT_PARAMS = {
 }
 
 
-def _drop_roles(cur) -> None:
-    """幂等清理临时角色：先撤销 schema 依赖，再 DROP。
+def _role_exists(cur, name: str) -> bool:
+    cur.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (name,))
+    return cur.fetchone() is not None
 
-    DDL 里 GRANT USAGE ON SCHEMA public 会给角色留下权限依赖，
-    直接 DROP ROLE 会报 DependentObjectsStillExist，所以先 REVOKE。
+
+def _pick_roles(cur):
+    """生成随机后缀的三个临时角色名；若同名已存在则先安全清理。
+
+    返回 (compute_role, app_role, app_login_role)。三次候选仍冲突则抛错。
     """
-    for role in (COMPUTE_ROLE, APP_ROLE):
-        try:
-            cur.execute("REVOKE ALL ON SCHEMA public FROM " + role)
-        except Exception:  # noqa: BLE001
-            pass
-        try:
-            cur.execute("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM " + role)
-        except Exception:  # noqa: BLE001
-            pass
-    for role in (COMPUTE_ROLE, APP_ROLE):
+    for _attempt in range(3):
+        suffix = secrets.token_hex(4)
+        cw = "event_compute_writer_" + suffix
+        app = "event_app_role_" + suffix
+        login = "event_app_login_" + suffix
+        existing = [r for r in (cw, app, login) if _role_exists(cur, r)]
+        if not existing:
+            return cw, app, login
+        log("[pg16] 检测到同名角色残留（上一轮异常退出）：%s，按序清理后重建" % ", ".join(existing))
+        _drop_roles(cur, cw, app, login)
+    raise RuntimeError("连续三次生成的临时角色名均与现存角色冲突，放弃本次验证")
+
+
+def _drop_roles(cur, compute_role: str, app_role: str, app_login: str) -> None:
+    """幂等清理临时角色：先撤销 schema/成员依赖，再 DROP（严格按序）。
+
+    顺序：REVOKE 成员(app FROM login) → REVOKE schema → DROP login → DROP app → DROP cw。
+    GRANT USAGE ON SCHEMA public 会给角色留下依赖，直接 DROP ROLE 会报
+    DependentObjectsStillExist，所以先 REVOKE；成员的授予关系也要先撤销。
+    """
+    try:
+        cur.execute("REVOKE %s FROM %s" % (app_role, app_login))
+    except Exception:  # noqa: BLE001
+        pass
+    for role in (compute_role, app_role, app_login):
+        for stmt in (
+            "REVOKE ALL ON SCHEMA public FROM " + role,
+            "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM " + role,
+        ):
+            try:
+                cur.execute(stmt)
+            except Exception:  # noqa: BLE001
+                pass
+    for role in (app_login, app_role, compute_role):
         cur.execute("DROP ROLE IF EXISTS " + role)
 
 
@@ -153,9 +195,9 @@ def main() -> int:
         log("[pg16] 未安装 psycopg，跳过数据库层验证")
         return 0
 
-    ddl = render_full_ddl(TABLE, COMPUTE_ROLE, APP_ROLE)
     failures = []
     conn = psycopg.connect(url, autocommit=True)
+    compute_role = app_role = app_login = None
     try:
         with conn.cursor() as cur:
             log("[pg16] 版本与扩展：")
@@ -166,12 +208,33 @@ def main() -> int:
 
             log("[pg16] 清理环境（幂等）：")
             cur.execute("DROP TABLE IF EXISTS " + TABLE)
-            _drop_roles(cur)
-            log("  已清理旧的测试表与临时角色")
+            # 先把任何历史遗留的同名表/角色清掉（名字随机，正常不会命中）
+            compute_role, app_role, app_login = _pick_roles(cur)
+            log("  本次随机临时角色：")
+            log("    compute_writer = %s" % compute_role)
+            log("    app_role       = %s" % app_role)
+            log("    app_login      = %s" % app_login)
 
-            log("[pg16] 建表（字典生成的 DDL，含角色/触发器/最小授权）：")
-            cur.execute(ddl)
+            log("[pg16] 建表（字典生成的 DDL，含触发器/最小授权；DDL 幂等创建 cw/app）：")
+            cur.execute(render_full_ddl(TABLE, compute_role, app_role))
             log("  DDL 执行成功（角色 + 表 + 索引 + 触发器 + 授权）")
+
+            # 应用登录角色（模拟真实应用登录身份），只继承 app_role，绝不继承 compute_writer
+            cur.execute("CREATE ROLE %s NOLOGIN" % app_login)
+            cur.execute("GRANT %s TO %s" % (app_role, app_login))
+            log("[pg16] 已创建应用登录角色 %s，并 GRANT %s TO %s（不授予 %s）"
+                % (app_login, app_role, app_login, compute_role))
+
+            # 断言授权模型的关键不变量：非成员关系
+            log("[pg16] 授权模型不变量断言（应用侧不得是计算角色成员）：")
+            cur.execute("SELECT pg_has_role(%s, %s, 'MEMBER')", (app_role, compute_role))
+            app_is_member = cur.fetchone()[0]
+            cur.execute("SELECT pg_has_role(%s, %s, 'USAGE')", (app_login, compute_role))
+            login_has_usage = cur.fetchone()[0]
+            log("  app_role 是 compute_writer 成员？ %s（期望 False）" % app_is_member)
+            log("  app_login 对 compute_writer 有 USAGE？ %s（期望 False）" % login_has_usage)
+            if app_is_member or login_has_usage:
+                failures.append("授权模型不变量被破坏：应用侧竟对计算角色有成员/USAGE 权限")
 
             log("[pg16] 插入一条测试活动（超级用户写入，触发器对超管放行）：")
             cur.execute(INSERT_SQL, INSERT_PARAMS)
@@ -179,7 +242,7 @@ def main() -> int:
 
             # ── 4. 负向-列权限层：应用角色无计算列 UPDATE 权限 ────────
             log("[pg16] [负向-列权限层] 应用角色直接 UPDATE 计算列：")
-            cur.execute("SET ROLE " + APP_ROLE)
+            cur.execute("SET ROLE " + app_role)
             _expect_reject("应用角色裸写 attended_count", cur,
                            "UPDATE " + TABLE + " SET attended_count = %(v)s", {"v": 999}, failures)
             cur.execute("RESET ROLE")
@@ -187,10 +250,9 @@ def main() -> int:
             # ── 5. 负向-触发器层：最坏误配 + 旧会话开关也绕不过 ────────
             log("[pg16] [负向-触发器层] 模拟最坏误配：先给应用角色临时授予计算列 UPDATE，")
             log("  再由应用角色 SET event.allow_computed_write = 'on'（旧版开关）后写计算列：")
-            cur.execute("GRANT UPDATE (%s) ON %s TO %s" % (COMPUTED_COL_LIST, TABLE, APP_ROLE))
+            cur.execute("GRANT UPDATE (%s) ON %s TO %s" % (COMPUTED_COL_LIST, TABLE, app_role))
             log("  已临时授予应用角色计算列 UPDATE（此刻唯一的防线就是触发器）")
-            cur.execute("SET ROLE " + APP_ROLE)
-            # 应用角色自行开启旧版会话开关（证明：能 SET 成功，但完全无效）
+            cur.execute("SET ROLE " + app_role)
             cur.execute("SET event.allow_computed_write = 'on'")
             cur.execute("SELECT current_setting('event.allow_computed_write', true)")
             log("  应用角色已成功 SET 旧开关 event.allow_computed_write = %r（旧开关本身不拦 SET）"
@@ -200,9 +262,26 @@ def main() -> int:
                                "UPDATE " + TABLE + " SET " + col + " = %(v)s", {"v": 999}, failures)
             cur.execute("RESET ROLE")
 
-            # ── 6. 正向：计算角色写计算列成功 ─────────────────────────
-            log("[pg16] [正向] SET ROLE %s 后写计算列：" % COMPUTE_ROLE)
-            cur.execute("SET ROLE " + COMPUTE_ROLE)
+            # ── 6. 负向-自提权：应用登录角色 SET ROLE 应用角色后，再 SET ROLE 计算角色被拒 ──
+            log("[pg16] [负向-自提权] 应用登录角色先 SET ROLE 应用角色（成员，允许），")
+            log("  再尝试 SET ROLE 计算角色（非成员，应被拒）：")
+            cur.execute("SET SESSION AUTHORIZATION " + app_login)
+            cur.execute("SELECT current_user")
+            log("  SESSION AUTHORIZATION 后 session_user = %s" % cur.fetchone()[0])
+            _expect_ok("应用登录角色 SET ROLE 应用角色（合法继承）", cur,
+                       "SET ROLE " + app_role, None, failures)
+            cur.execute("SELECT current_user")
+            log("  SET ROLE 应用角色后 current_user = %s" % cur.fetchone()[0])
+            _expect_reject("应用角色 SET ROLE 计算角色（自提权）", cur,
+                           "SET ROLE " + compute_role, None, failures)
+            # 确认仍是应用角色，未越权
+            cur.execute("SELECT pg_has_role(current_user, %s, 'USAGE')", (compute_role,))
+            log("  当前有效角色对计算角色的 USAGE = %s（期望 False）" % cur.fetchone()[0])
+            cur.execute("RESET ROLE")
+            cur.execute("RESET SESSION AUTHORIZATION")
+
+            log("[pg16] [正向] SET ROLE %s 后写计算列：" % compute_role)
+            cur.execute("SET ROLE " + compute_role)
             _expect_ok("计算角色写三个计算列", cur,
                        "UPDATE " + TABLE + " SET attended_count = 86, "
                        "onsite_match_request_count = 34, post_event_opportunity_count = 12",
@@ -215,17 +294,15 @@ def main() -> int:
             if row != (86, 34, 12):
                 failures.append("计算角色写入后的值与预期不符：%s" % (row,))
 
-            # ── 7. 应用角色写业务字段成功（触发器不误伤业务列）────────
             log("[pg16] [正向] 应用角色写业务字段 title：")
-            cur.execute("SET ROLE " + APP_ROLE)
+            cur.execute("SET ROLE " + app_role)
             _expect_ok("应用角色写业务字段 title", cur,
                        "UPDATE " + TABLE + " SET title = %(v)s",
                        {"v": "2026 春季产业协同供需对接会（改期）"}, failures)
             cur.execute("RESET ROLE")
 
-            # ── 8. 非法枚举被 CHECK 拒绝 ──────────────────────────────
             log("[pg16] [负向] 非法枚举被 CHECK 约束拒绝：")
-            cur.execute("SET ROLE " + COMPUTE_ROLE)
+            cur.execute("SET ROLE " + compute_role)
             for column, value, label in (
                 ("status", "archived", "非法状态"),
                 ("event_type", "webinar", "非法类型"),
@@ -234,11 +311,10 @@ def main() -> int:
                                "UPDATE " + TABLE + " SET " + column + " = %(v)s", {"v": value}, failures)
             cur.execute("RESET ROLE")
 
-            # ── 9. 清理 ───────────────────────────────────────────────
             log("[pg16] 清理：")
             cur.execute("DROP TABLE IF EXISTS " + TABLE)
-            _drop_roles(cur)
-            log("  已删除测试表与两个临时角色")
+            _drop_roles(cur, compute_role, app_role, app_login)
+            log("  已删除测试表与三个临时角色（REVOKE 后再 DROP）")
     finally:
         conn.close()
 

@@ -266,6 +266,36 @@ def test_ac2_no_session_flag_anywhere_in_source():
         assert "SET LOCAL" not in src
 
 
+def test_ac2_verify_script_randomises_temp_roles():
+    """第三轮安全：验证脚本的临时角色名必须随机，且建角色前查 pg_roles 处理碰撞。"""
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[1] / "scripts" / "pg16_verify.py")
+    text = src.read_text(encoding="utf-8")
+    assert "secrets.token_hex" in text, "临时角色名必须用随机后缀，不能可预测"
+    assert "FROM pg_roles WHERE rolname" in text, "建角色前必须查重，处理同名残留"
+    assert "REVOKE" in text and "DROP ROLE IF EXISTS" in text, "清理必须先 REVOKE 再 DROP"
+    # 旧的固定后缀不得残留
+    assert "_v2363" not in text, "不得再使用可预测的固定角色后缀"
+
+
+def test_ac2_verify_script_has_self_escalation_negative_case():
+    """第三轮安全：必须有「应用角色 SET ROLE 计算角色被拒」的真实负向用例。"""
+    from pathlib import Path
+    text = (Path(__file__).resolve().parents[1] / "scripts" /             "pg16_verify.py").read_text(encoding="utf-8")
+    assert "SET SESSION AUTHORIZATION" in text
+    assert "SET ROLE " in text
+    assert "permission denied" in text or "自提权" in text
+    assert "pg_has_role" in text, "必须断言应用侧不是计算角色成员这层不变量"
+
+
+def test_ac2_readme_discloses_set_role_and_trust_boundary():
+    """第三轮安全：README 必须披露 SET ROLE 语义、成员不变量与 DBA 信任边界。"""
+    from pathlib import Path
+    text = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    for needle in ("SET ROLE", "成员", "信任边界", "superuser"):
+        assert needle in text, "README 缺少安全披露：" + needle
+
+
 def test_ac2_json_export_declares_system_computed():
     """AC2：JSON 导出里三个指标带 manual_write 声明。"""
     import json

@@ -23,6 +23,12 @@
 - Python 3.11 或更高（字典与校验器**只用标准库**，零第三方运行时依赖）
 - 测试需要 pytest 8 或更高
 - 可选：PostgreSQL 16 + psycopg 3，用于验证数据库层的强制点
+- 可选：本机 Edge/Chrome（headless）**与** Pillow，用于渲染预览页出图取证
+
+**前置条件与降级行为（重要）**：出图链路（渲染预览页 + 无头浏览器截图）依赖本机
+Edge/Chrome headless 与 Pillow。二者缺失时，对应步骤**不会静默 PASS**：
+脚本打印 `WARN` 并把该步标记为 `SKIP`（截图脚本退出码 2），一键复跑整体仍能完成其余步骤。
+没有浏览器/Pillow 也能跑的最小复跑见下节 `--minimal`。
 
 安装测试依赖：
 
@@ -43,19 +49,30 @@ make all          # GNU make（装了 make 即可）
 .\run.ps1        # PowerShell
 ```
 
-这条命令依次跑四步，任何一步失败整体失败（退出码非 0），并把完整输出写到
-`docs/checks/run-all-<UTC 时间戳>.log`：
+这条命令依次跑 **8 个步骤**（编号 1/8 … 8/8），任何一步 **FAIL** 即整体失败（退出码非 0），
+并把完整输出写到 `docs/checks/run-all-<UTC 时间戳>.log`：
 
-1. **单元测试**：`python -m pytest -v` —— 逐条验收标准的用例；
-2. **生成导出物**：`python scripts/gen_all.py` —— 字典 → JSON / CSV / MD / SQL；
-3. **导出物一致性**：`python scripts/gen_all.py --check` —— 磁盘上的导出物必须与字典当前状态逐字节一致；
-4. **数据库层验证**（可选）与**禁词扫描**。
+1. **1/8 单元测试**：`python -m pytest -v` —— 逐条验收标准的用例；
+2. **2/8 生成导出物**：`python scripts/gen_all.py` —— 字典 → JSON / CSV / MD / SQL；
+3. **3/8 导出物一致性**：`python scripts/gen_all.py --check` —— 磁盘上的导出物必须与字典当前状态逐字节一致；
+4. **4/8 数据库层验证**（可选，需 `PG16_URL`）；
+5. **5/8 渲染 HTML 预览页**（出图用）；
+6. **6/8 无头浏览器出图并校验 PNG**（需 Edge/Chrome + Pillow）；
+7. **7/8 逐条 AC 对照日志**；
+8. **8/8 禁词扫描**。
 
-未设置 `PG16_URL` 时第 4 步的数据库层验证会**跳过并在输出里写明已跳过**，不算失败。
-带上数据库跑：
+可选步骤缺依赖时一律显式标记 `SKIP`（并打印 `WARN`），**绝不当成静默 PASS**；
+只有真正的执行失败才记 `FAIL`。未设置 `PG16_URL` 时 4/8 数据库层验证 `SKIP`；
+无浏览器/Pillow 时 6/8 出图 `SKIP`。带上数据库跑：
 
 ```bash
 PG16_URL=postgresql://<user>:<password>@<host>:<port>/<db> python scripts/run_all.py
+```
+
+**无浏览器/Pillow 的最小复跑**（单测 + 生成 + 一致性 + 数据库层 + AC + 禁词，跳过 5/8、6/8）：
+
+```bash
+python scripts/run_all.py --minimal
 ```
 
 > 连接串只从环境变量读，**不写进仓库、不写进日志、不写进截图**。
@@ -150,9 +167,21 @@ owner_module、notes。字典完整性自检（`check_dictionary_integrity()`）
   成员资格**，因此不存在旧方案「会话开关被打开即绕过」的竞态与提权面。
 - **列级授权再加一层**：应用角色对三个计算列只有 `SELECT`，没有 `UPDATE`；
   裸写会在权限层直接被拒（`permission denied`）。
+- **SET ROLE 语义（授权模型本身）**：触发器判 `current_user`，所以**任何被授予
+  `event_compute_writer` 成员资格的角色都可以 `SET ROLE` 进入并写计算列**——这是设计本意
+  （计算任务专用），不是漏洞。因此关键不变量是：**应用角色/应用登录角色都不是
+  `event_compute_writer` 的成员**，无法靠 `SET ROLE` 自提权。脚本用真实负向用例证明：
+  应用登录角色 `SET ROLE` 应用角色（合法继承）成功，再 `SET ROLE` 计算角色
+  → `permission denied to set role`。
+- **信任边界**：拥有 `superuser` / `CREATEROLE` 的 DBA 可以随意建角色、改触发器，
+  属运维信任边界，不在本单的应用层防护范围内（验证脚本本身即以超级用户建临时角色演示）。
+- **临时角色随机化**：验证脚本的临时角色名带 `secrets.token_hex(4)` 随机后缀，
+  建前查 `pg_roles`，同名残留则按 `REVOKE → DROP` 清理后重建；清理顺序固定为
+  `DROP TABLE → REVOKE → DROP 登录角色 → DROP 业务角色`。
 - **负向用例实证**：`scripts/pg16_verify.py` 在真实 PostgreSQL 16 上验证——
   应用角色先 `SET event.allow_computed_write = 'on'`（模拟旧开关被打开）再 UPDATE 计算列，
-  **仍然被拒**；`SET ROLE event_compute_writer` 后写入成功；应用角色写业务字段 `title` 成功。
+  **仍然被拒**；应用登录角色 `SET ROLE` 计算角色被 `permission denied`；
+  `SET ROLE event_compute_writer` 后写入成功；应用角色写业务字段 `title` 成功。
   输出见 `docs/checks/pg16-verify.log`。
 
 ## 与其它工单的接口
