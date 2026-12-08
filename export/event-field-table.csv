@@ -1,0 +1,35 @@
+字段,中文名,类型,物理类型,可空,必填,默认值,写策略,来源,计算口径,校验规则,引用,索引,示例值,敏感级别,责任模块,备注
+id,主键,uuid,uuid,否,是,无（由应用层生成 UUIDv4）,system_default,应用层（UUIDv4）,不适用,非空；全局唯一,无,主键（PK）,6f1c1d4e-2f7a-4f0c-9a55-7d1b2e3c4d50,内部,S1-DD-012 活动对象字段字典（本单）,跨表引用统一使用该值。
+org_id,机构 ID,uuid,uuid,否,是,无（由租户上下文注入）,manual,请求上下文（租户中间件）,不适用,非空；必须等于当前登录机构,组织机构表（跨工单，接口桩）,普通索引；联合索引首列,9b3d5e77-0c21-4b8e-9f30-11a2b3c4d5e6,内部,S1-DD-012 活动对象字段字典（本单）,所有查询强制带 org_id 过滤。
+site_id,场地 ID,uuid,uuid,否,是,无（由当前工作台站点注入）,manual,请求上下文（站点中间件）,不适用,非空；必须属于本机构,空间单元表（跨工单，接口桩）,普通索引；联合索引首列,3c9a1f22-88bd-4e17-a0c5-5e6f7a8b9c0d,内部,S1-DD-012 活动对象字段字典（本单）,多场地时以 site_unit_id 指向具体空间单元。
+created_at,创建时间,timestamptz,timestamptz,否,是,无（写入时取数据库 now()）,system_default,数据库时钟,写入时取当前时间戳,非空,无,普通索引,2026-03-02T09:00:00+08:00,内部,S1-DD-012 活动对象字段字典（本单）,统一使用带时区时间。
+created_by,创建人,uuid,uuid,否,是,无（由登录态注入）,manual,请求上下文（登录态）,不适用,非空；必须为系统用户,用户与成员表（跨工单，接口桩）,普通索引,5d4c3b2a-1908-4f7e-8d6c-5b4a3f2e1d09,内部,S1-DD-012 活动对象字段字典（本单）,记录动作发起者，不随负责人变更。
+updated_at,更新时间,timestamptz,timestamptz,否,是,无（每次写入时取数据库 now()）,system_default,数据库时钟,每次写入时取当前时间戳,非空；不早于 created_at,无,无,2026-03-05T14:30:00+08:00,内部,S1-DD-012 活动对象字段字典（本单）,由触发器维护。
+deleted_at,删除时间,timestamptz,timestamptz,是,否,无（NULL 表示未删除）,system_default,软删除动作,执行软删除时写入当前时间戳,NULL 或非空；软删除后不可恢复,无,普通索引（配合唯一约束部分索引）,无,内部,S1-DD-012 活动对象字段字典（本单）,软删除为唯一删除方式；活动已产生签到记录时禁止软删除。
+title,活动名称,string,varchar(120),否,是,无,manual,活动运营人工录入,不适用,非空；去首尾空白后长度 2–120；同一机构内不允许重名,无,"普通索引；唯一索引 (org_id, title) WHERE deleted_at IS NULL",2026 春季产业协同供需对接会,公开,S1-EVT 活动运营,小程序端与官网的展示主标题。
+subtitle,副标题,string,varchar(200),是,否,无（NULL）,manual,活动运营人工录入,不适用,长度 ≤ 200；可为空,无,无,机器人产业链上下游专场,公开,S1-EVT 活动运营,用于官网列表页一句话说明。
+event_type,活动类型,enum,text,否,是,public_event（公开活动）,manual,活动运营人工选择,不适用,必须取 event_type 枚举之一；status 进入 registration_open 后不可修改,枚举 event_type：public_event / member_exclusive / closed_meeting / bootcamp / roadshow,"普通索引；联合索引 (org_id, event_type, starts_at)",bootcamp,公开,S1-EVT 活动运营,验收标准 1：类型共 5 种，定义见 EVENT_TYPE。
+topic_tags,主题标签,string[],text[],否,是,空数组（不允许 NULL）,manual,活动运营人工录入（多选标签字典）,不适用,非空；元素去重后 1–10 个；单个标签长度 ≤ 24；必须命中标签字典,标签字典表（跨工单，接口桩）,GIN 索引（支持包含查询）,"['智能制造', '供应链协同']",公开,S1-EVT 活动运营,标签字典由标签字典工单提供，本单只登记引用。
+starts_at,开始时间,timestamptz,timestamptz,否,是,无,manual,活动运营人工录入,不适用,非空；必须早于 ends_at；不早于当前时间（仅草稿态）,无,"联合索引 (org_id, starts_at)",2026-03-10T13:30:00+08:00,公开,S1-EVT 活动运营,驱动状态机自动流转。
+ends_at,结束时间,timestamptz,timestamptz,否,是,无,manual,活动运营人工录入,不适用,非空；必须晚于 starts_at；单场时长上限 72 小时,无,无,2026-03-10T17:30:00+08:00,公开,S1-EVT 活动运营,与 starts_at 同属一组时间字段。
+timezone,时区,string,varchar(64),否,是,Asia/Shanghai,manual,机构设置（可覆盖）,不适用,非空；必须是合法 IANA 时区名,无,无,Asia/Shanghai,内部,S1-EVT 活动运营,仅用于展示口径；库内存 UTC 带时区时间。
+site_unit_id,场地空间单元 ID,uuid,uuid,否,是,无,manual,活动运营人工选择（来自空间单元目录）,不适用,非空；必须存在于本机构的可用空间单元；同一时段不可重复占用,空间单元表 site_unit（跨工单，接口桩）,"普通索引；占用冲突检查索引 (site_unit_id, starts_at, ends_at)",2f8d4c6a-7e15-4b93-8d2f-9c1e3a5b7d8f,内部,S1-EVT 活动运营,关联空间单元；本单提供接口桩，不实现目录维护。
+venue_note,场地补充说明,string,varchar(200),是,否,无（NULL）,manual,活动运营人工录入,不适用,长度 ≤ 200；可为空,无,无,三层多功能厅 B 区，需提前 30 分钟签到,公开,S1-EVT 活动运营,补充空间的不可结构化信息。
+capacity,容量,integer,integer,否,是,无,manual,活动运营人工录入,不适用（约束已通过人数不得超过容量）,非空；取值 1–10000；不得小于已通过的报名人数,无,无,120,内部,S1-EVT 活动运营,含嘉宾与工作人员占用；占用校验在报名事务内加锁执行。
+require_approval,是否需要审核,boolean,boolean,否,是,false,manual,活动运营人工设置,不适用,非空；不得为 NULL,无,无,true,内部,S1-EVT 活动运营,true 时报名进入 enrollment_status=pending_review。
+allow_waitlist,是否允许候补,boolean,boolean,否,是,false,manual,活动运营人工设置,不适用,非空；不得为 NULL；require_approval=true 时本项必须为 true,无,无,true,内部,S1-EVT 活动运营,true 时容量占满后新报名进入 waitlisted。
+registration_deadline,报名截止时间,timestamptz,timestamptz,是,否,无（NULL 表示不单设截止，随活动开始时间截止）,manual,活动运营人工录入,不适用,可为空；非空时必须早于 starts_at；不早于当前时间（仅草稿态）,无,无,2026-03-09T18:00:00+08:00,公开,S1-EVT 活动运营,到达该时间系统把状态从 registration_open 推进到 upcoming。
+registration_opened_at,报名开放时间,timestamptz,timestamptz,是,否,无（NULL 表示随状态进入报名中即开放）,manual,活动运营人工录入,不适用,可为空；非空时必须早于 registration_deadline,无,无,2026-03-01T10:00:00+08:00,公开,S1-EVT 活动运营,支持定时开报名。
+speakers,主讲人与嘉宾,jsonb,jsonb,否,是,空数组（不允许 NULL）,manual,活动运营人工录入（嘉宾档案表关联）,不适用,非空；数组元素 0–20 个；每项必须含 name / role / org_name,嘉宾档案 speaker（跨工单，接口桩）；枚举 speaker_role,GIN 索引（支持按嘉宾检索）,"[{""name"": ""示例讲师甲"", ""role"": ""speaker"", ""org_name"": ""示例科技""}]",公开,S1-EVT 活动运营,本单示例全部为虚构人物与虚构企业名，不含真实个人信息。
+cover_image_url,封面图地址,string,varchar(500),是,否,无（NULL 表示未上传）,manual,活动运营上传后写入对象存储地址,不适用,可为空；非空时必须是 https 绝对地址且属于机构自有对象存储,媒体资源表 media_asset（跨工单，接口桩）,无,https://media.example-space.com/events/2026-spring-cover.png,公开,S1-EVT 活动运营,只存地址不存二进制；图片本体走统一媒体服务。
+cover_image_alt,封面图替代文本,string,varchar(120),是,否,无（NULL）,manual,活动运营人工录入,不适用,长度 ≤ 120；可为空,无,无,春季供需对接会主视觉,公开,S1-EVT 活动运营,无障碍与小程序分享卡片文案。
+status,状态,enum,text,否,是,draft（草稿）,manual,运营方手工设置 + 系统按时间自动流转,系统按 starts_at / ends_at / registration_deadline 自动流转,必须取 event_status 枚举之一；非法流转在 API 层拒绝,枚举 event_status：draft / registration_open / upcoming / ongoing / finished / cancelled,"普通索引；联合索引 (org_id, status, starts_at)",registration_open,内部,S1-EVT 活动运营,验收标准 1：状态共 6 个，定义见 EVENT_STATUS。
+status_changed_at,状态变更时间,timestamptz,timestamptz,否,是,无（写入时取数据库 now()）,system_default,数据库时钟 / 状态流转动作,状态流转时写入当前时间戳,非空,无,无,2026-03-02T11:20:00+08:00,内部,S1-EVT 活动运营,用于状态机幂等与审计。
+owner_id,负责人,uuid,uuid,否,是,无,manual,活动运营人工指定,不适用,非空；必须是本机构成员且具备活动运营角色,用户与成员表 member（跨工单，接口桩）,普通索引,7e6d5c4b-3a29-4818-b7c6-5d4e3f2a1b0c,内部,S1-EVT 活动运营,与 created_by 不同：负责人可变更，创建人不可变更。
+attended_count,到场人数,integer,integer,否,是,0,system_computed,系统（签到模块按签到记录统计）,COUNT(签到记录 WHERE 状态=有效 AND 活动=本活动)；随签到流水增量累加，活动结束后按签到表全量重算一次,非空；取值 ≥ 0；不得超过 capacity；API 层拒绝任何人工写入,签到记录表 checkin_record（跨工单，接口桩）,无（只读派生值，不建索引）,86,内部,S1-CHK 签到,验收标准 2：由系统计算，不可手填。
+onsite_match_request_count,现场对接请求数,integer,integer,否,是,0,system_computed,系统（资源对接模块按对接请求统计）,COUNT(对接请求 WHERE 活动=本活动 AND 状态≠已撤销)；统计口径按「发起方提交即计一次」,非空；取值 ≥ 0；API 层拒绝任何人工写入,资源对接请求表 match_request（跨工单，接口桩）,无（只读派生值，不建索引）,34,内部,S1-MCH 资源对接,验收标准 2：由系统计算，不可手填。
+post_event_opportunity_count,会后商机数,integer,integer,否,是,0,system_computed,系统（CRM 按活动归因商机统计）,COUNT(商机 WHERE 归因活动=本活动 AND 商机来源=活动)；会后结算期内每小时增量刷新，活动结束后做一次全量重算,非空；取值 ≥ 0；API 层拒绝任何人工写入,商机表 opportunity（跨工单，接口桩）,无（只读派生值，不建索引）,12,内部,S1-CRM 商机与客户,验收标准 2：由系统计算，不可手填。
+registration_count,报名人数,integer,integer,否,是,0,system_computed,系统（报名模块按报名记录统计）,"COUNT(报名记录 WHERE 状态 IN (已通过, 已到场))；候补与待审核不计入",非空；取值 ≥ 0；不得超过 capacity,报名记录表 enrollment（跨工单，接口桩）,无（只读派生值）,97,内部,S1-EVT 活动运营,容量占用校验与候补补位都以此为准。
+waitlist_count,候补人数,integer,integer,否,是,0,system_computed,系统（报名模块按报名记录统计）,COUNT(报名记录 WHERE 状态=候补中),非空；取值 ≥ 0,报名记录表 enrollment（跨工单，接口桩）,无（只读派生值）,13,内部,S1-EVT 活动运营,allow_waitlist=false 时恒为 0。
+attendee_remark,活动说明,text,text,是,否,无（NULL）,manual,活动运营人工录入,不适用,长度 ≤ 5000；可为空,无,无,议程与参会须知见小程序端活动详情页。,公开,S1-EVT 活动运营,富文本由前端渲染，库内存纯文本。
+publish_at,发布时间,timestamptz,timestamptz,是,否,无（NULL 表示未发布）,manual,活动运营人工录入,不适用,可为空；非空时不得早于 created_at,无,无,2026-03-02T12:00:00+08:00,公开,S1-EVT 活动运营,官网与小程序可见性以本字段与 status 共同决定。

@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+.venv/
+venv/
+
+# 本地产物
+build/
+dist/
+.coverage
+htmlcov/
+
+# 密钥类文件一律不入库
+.env
+.env.*
+!.env.example
+id_rsa
+id_ed25519
+*.pem
+*.key
+*.p12
+*.pfx
+secrets.json
+credentials.json

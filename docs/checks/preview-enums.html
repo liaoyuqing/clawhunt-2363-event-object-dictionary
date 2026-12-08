@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<title>活动对象字段字典 预览</title>
+<style>
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 32px 40px;
+  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  color: #1f2329; background: #ffffff; line-height: 1.6;
+}
+h1 { font-size: 26px; margin: 0 0 6px; }
+h2 { font-size: 19px; margin: 26px 0 10px; padding-bottom: 6px; border-bottom: 2px solid #2b6cb0; }
+.sub { color: #6b7280; font-size: 13px; margin-bottom: 22px; }
+table { border-collapse: collapse; width: 100%; margin-bottom: 18px; font-size: 13px; }
+th, td { border: 1px solid #d8dde3; padding: 6px 9px; text-align: left; vertical-align: top; }
+th { background: #eef3f9; font-weight: 600; white-space: nowrap; }
+tbody tr:nth-child(even) { background: #fafbfc; }
+code { font-family: Consolas, "Courier New", monospace; background: #f2f4f7; padding: 1px 5px; border-radius: 3px; font-size: 12px; }
+.cards { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 22px; }
+.card { border: 1px solid #d8dde3; border-radius: 8px; padding: 12px 16px; min-width: 150px; background: #fbfcfe; }
+.card .n { font-size: 26px; font-weight: 700; color: #2b6cb0; }
+.card .t { font-size: 12px; color: #6b7280; margin-top: 2px; }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11px; }
+.badge.sc { background: #fde8e8; color: #b02a2a; border: 1px solid #f5c2c2; }
+.badge.man { background: #e6f4ea; color: #1e7e34; border: 1px solid #b7dfc4; }
+.badge.sys { background: #e8eefb; color: #1f4f9c; border: 1px solid #c2d3f4; }
+.mono { font-family: Consolas, "Courier New", monospace; font-size: 12px; }
+</style>
+</head><body>
+<h1>活动对象字段字典 · 预览</h1>
+<div class="sub">工单 2363 /【S1-DD-012】会员空间平台 · 活动对象字段字典 · 对象 <code>event</code> · 本页由 <code>scripts/render_html.py</code> 从 <code>src/event_dict/dictionary.py</code> 生成</div>
+<h2>活动状态枚举（6 个）</h2>
+<table><thead><tr><th>取值</th><th>名称</th><th>说明</th><th>终态</th><th>自动流转触发</th></tr></thead><tbody>
+<tr><td><code>draft</code></td><td>草稿</td><td>仅内部可见，不占用场地与容量，可反复编辑。</td><td>否</td><td>不适用</td></tr>
+<tr><td><code>registration_open</code></td><td>报名中</td><td>开放报名，可受理报名与候补请求。</td><td>否</td><td>当「报名截止时间」到达或容量被占满时，系统转入「即将开始」。</td></tr>
+<tr><td><code>upcoming</code></td><td>即将开始</td><td>已停止报名、等待开始，签到通道未开放。</td><td>否</td><td>到达「开始时间」时，系统转入「进行中」。</td></tr>
+<tr><td><code>ongoing</code></td><td>进行中</td><td>活动进行中，签到通道开放，到场人数实时累计。</td><td>否</td><td>到达「结束时间」时，系统转入「已结束」。</td></tr>
+<tr><td><code>finished</code></td><td>已结束</td><td>活动结束，对接请求与商机统计进入结算期。</td><td>是</td><td>结算期结束后保持「已结束」，不可再流转。</td></tr>
+<tr><td><code>cancelled</code></td><td>已取消</td><td>活动取消，报名记录保留但全部置为失效。</td><td>是</td><td>不适用</td></tr>
+</tbody></table>
+<h2>活动类型枚举（5 种）</h2>
+<table><thead><tr><th>取值</th><th>名称</th><th>说明</th><th>终态</th><th>自动流转触发</th></tr></thead><tbody>
+<tr><td><code>public_event</code></td><td>公开活动</td><td>对全体访客开放报名，任何人可自助报名。</td><td>否</td><td>不适用</td></tr>
+<tr><td><code>member_exclusive</code></td><td>会员专享</td><td>仅在册会员企业及其授权成员可报名，需校验会员资格。</td><td>否</td><td>不适用</td></tr>
+<tr><td><code>closed_meeting</code></td><td>闭门会</td><td>定向邀请制，不开放自助报名，由运营方手工添加参会人。</td><td>否</td><td>不适用</td></tr>
+<tr><td><code>bootcamp</code></td><td>训练营</td><td>为期多日、连续参加的培训类活动，默认开启候补与审核。</td><td>否</td><td>不适用</td></tr>
+<tr><td><code>roadshow</code></td><td>路演</td><td>面向单一主题的巡回分享，容量小、审核严格、可不开报名截止。</td><td>否</td><td>不适用</td></tr>
+</tbody></table>
+</body></html>

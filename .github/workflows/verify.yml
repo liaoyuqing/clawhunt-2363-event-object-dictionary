@@ -1,0 +1,22 @@
+name: verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: 安装测试依赖
+        run: python -m pip install -r requirements.txt
+      - name: 一键复跑（用例 + 导出物 + 一致性 + 禁词扫描）
+        run: python scripts/run_all.py
+      - name: 校验导出物与字典一致
+        run: python scripts/gen_all.py --check

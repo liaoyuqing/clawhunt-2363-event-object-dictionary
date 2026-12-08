@@ -1,0 +1,22 @@
+{
+  "object": "活动",
+  "field_total": 34,
+  "common_column_total": 7,
+  "business_field_total": 27,
+  "enum_total": 4,
+  "event_status_count": 6,
+  "event_type_count": 5,
+  "system_computed_field_total": 5,
+  "system_computed_fields": [
+    "attended_count",
+    "onsite_match_request_count",
+    "post_event_opportunity_count",
+    "registration_count",
+    "waitlist_count"
+  ],
+  "metric_rule_total": 5,
+  "cross_field_rule_total": 10,
+  "db_constraint_total": 17,
+  "integration_point_total": 8,
+  "field_attribute_count": 17
+}

@@ -1,0 +1,14 @@
+[gen_all][check] 一致：export/event-object-dictionary.json
+[gen_all][check] 一致：export/event-field-table.csv
+[gen_all][check] 一致：export/event-field-table.md
+[gen_all][check] 一致：export/event-schema.sql
+[gen_all][check] 一致：export/summary.json
+[gen_all][check] 一致：docs/event-status-enum.md
+[gen_all][check] 一致：docs/event-type-enum.md
+[gen_all][check] 一致：docs/event-speaker-role-enum.md
+[gen_all][check] 一致：docs/event-enrollment-status-enum.md
+[gen_all][check] 一致：docs/system-computed-fields.md
+[gen_all][check] 一致：docs/cross-field-rules.md
+[gen_all][check] 一致：docs/db-constraints.md
+[gen_all][check] 一致：docs/integration-points.md
+[gen_all][check] 全部导出物与字典一致

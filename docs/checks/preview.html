@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<title>活动对象字段字典 预览</title>
+<style>
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 32px 40px;
+  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  color: #1f2329; background: #ffffff; line-height: 1.6;
+}
+h1 { font-size: 26px; margin: 0 0 6px; }
+h2 { font-size: 19px; margin: 26px 0 10px; padding-bottom: 6px; border-bottom: 2px solid #2b6cb0; }
+.sub { color: #6b7280; font-size: 13px; margin-bottom: 22px; }
+table { border-collapse: collapse; width: 100%; margin-bottom: 18px; font-size: 13px; }
+th, td { border: 1px solid #d8dde3; padding: 6px 9px; text-align: left; vertical-align: top; }
+th { background: #eef3f9; font-weight: 600; white-space: nowrap; }
+tbody tr:nth-child(even) { background: #fafbfc; }
+code { font-family: Consolas, "Courier New", monospace; background: #f2f4f7; padding: 1px 5px; border-radius: 3px; font-size: 12px; }
+.cards { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 22px; }
+.card { border: 1px solid #d8dde3; border-radius: 8px; padding: 12px 16px; min-width: 150px; background: #fbfcfe; }
+.card .n { font-size: 26px; font-weight: 700; color: #2b6cb0; }
+.card .t { font-size: 12px; color: #6b7280; margin-top: 2px; }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11px; }
+.badge.sc { background: #fde8e8; color: #b02a2a; border: 1px solid #f5c2c2; }
+.badge.man { background: #e6f4ea; color: #1e7e34; border: 1px solid #b7dfc4; }
+.badge.sys { background: #e8eefb; color: #1f4f9c; border: 1px solid #c2d3f4; }
+.mono { font-family: Consolas, "Courier New", monospace; font-size: 12px; }
+</style>
+</head><body>
+<h1>活动对象字段字典 · 预览</h1>
+<div class="sub">工单 2363 /【S1-DD-012】会员空间平台 · 活动对象字段字典 · 对象 <code>event</code> · 本页由 <code>scripts/render_html.py</code> 从 <code>src/event_dict/dictionary.py</code> 生成</div>
+<div class="cards">
+<div class="card"><div class="n">34</div><div class="t">字段总数</div></div>
+<div class="card"><div class="n">6</div><div class="t">活动状态取值</div></div>
+<div class="card"><div class="n">5</div><div class="t">活动类型取值</div></div>
+<div class="card"><div class="n">5</div><div class="t">系统计算字段</div></div>
+<div class="card"><div class="n">17</div><div class="t">字段属性项数</div></div>
+<div class="card"><div class="n">10</div><div class="t">跨字段规则</div></div>
+<div class="card"><div class="n">17</div><div class="t">数据库约束</div></div>
+<div class="card"><div class="n">8</div><div class="t">对接点</div></div>
+</div>
+<h2>活动状态枚举（6 个）</h2>
+<table><thead><tr><th>取值</th><th>名称</th><th>说明</th><th>终态</th><th>自动流转触发</th></tr></thead><tbody>
+<tr><td><code>draft</code></td><td>草稿</td><td>仅内部可见，不占用场地与容量，可反复编辑。</td><td>否</td><td>不适用</td></tr>
+<tr><td><code>registration_open</code></td><td>报名中</td><td>开放报名，可受理报名与候补请求。</td><td>否</td><td>当「报名截止时间」到达或容量被占满时，系统转入「即将开始」。</td></tr>
+<tr><td><code>upcoming</code></td><td>即将开始</td><td>已停止报名、等待开始，签到通道未开放。</td><td>否</td><td>到达「开始时间」时，系统转入「进行中」。</td></tr>
+<tr><td><code>ongoing</code></td><td>进行中</td><td>活动进行中，签到通道开放，到场人数实时累计。</td><td>否</td><td>到达「结束时间」时，系统转入「已结束」。</td></tr>
+<tr><td><code>finished</code></td><td>已结束</td><td>活动结束，对接请求与商机统计进入结算期。</td><td>是</td><td>结算期结束后保持「已结束」，不可再流转。</td></tr>
+<tr><td><code>cancelled</code></td><td>已取消</td><td>活动取消，报名记录保留但全部置为失效。</td><td>是</td><td>不适用</td></tr>
+</tbody></table>
+<h2>活动类型枚举（5 种）</h2>
+<table><thead><tr><th>取值</th><th>名称</th><th>说明</th><th>终态</th><th>自动流转触发</th></tr></thead><tbody>
+<tr><td><code>public_event</code></td><td>公开活动</td><td>对全体访客开放报名，任何人可自助报名。</td><td>否</td><td>不适用</td></tr>
+<tr><td><code>member_exclusive</code></td><td>会员专享</td><td>仅在册会员企业及其授权成员可报名，需校验会员资格。</td><td>否</td><td>不适用</td></tr>
+<tr><td><code>closed_meeting</code></td><td>闭门会</td><td>定向邀请制，不开放自助报名，由运营方手工添加参会人。</td><td>否</td><td>不适用</td></tr>
+<tr><td><code>bootcamp</code></td><td>训练营</td><td>为期多日、连续参加的培训类活动，默认开启候补与审核。</td><td>否</td><td>不适用</td></tr>
+<tr><td><code>roadshow</code></td><td>路演</td><td>面向单一主题的巡回分享，容量小、审核严格、可不开报名截止。</td><td>否</td><td>不适用</td></tr>
+</tbody></table>
+<h2>系统计算字段清单（不可手填）</h2>
+<table><thead><tr><th>字段</th><th>名称</th><th>来源对象</th><th>是否可人工填写</th><th>强制点</th></tr></thead><tbody>
+<tr><td><code>attended_count</code></td><td>到场人数</td><td>checkin_record（签到记录）</td><td><span class="badge sc">不允许</span></td><td class="mono">① API 层：活动更新接口对这三个字段做白名单剥离并返回 422；② 数据库层：写权限只在系统计算任务使用的数据库角色上开放，应用角色仅有 SELECT；③ 触发器层：应用角色 UPDATE 该三列时由触发器抛错阻断。</td></tr>
+<tr><td><code>onsite_match_request_count</code></td><td>现场对接请求数</td><td>match_request（资源对接请求）</td><td><span class="badge sc">不允许</span></td><td class="mono">① API 层：活动更新接口对这三个字段做白名单剥离并返回 422；② 数据库层：写权限只在系统计算任务使用的数据库角色上开放，应用角色仅有 SELECT；③ 触发器层：应用角色 UPDATE 该三列时由触发器抛错阻断。</td></tr>
+<tr><td><code>post_event_opportunity_count</code></td><td>会后商机数</td><td>opportunity（CRM 商机）</td><td><span class="badge sc">不允许</span></td><td class="mono">① API 层：活动更新接口对这三个字段做白名单剥离并返回 422；② 数据库层：写权限只在系统计算任务使用的数据库角色上开放，应用角色仅有 SELECT；③ 触发器层：应用角色 UPDATE 该三列时由触发器抛错阻断。</td></tr>
+<tr><td><code>registration_count</code></td><td>报名人数</td><td>enrollment（报名记录）</td><td><span class="badge sc">不允许</span></td><td class="mono">① API 层白名单剥离；② 数据库层应用角色只读；③ 触发器层阻断。</td></tr>
+<tr><td><code>waitlist_count</code></td><td>候补人数</td><td>enrollment（报名记录）</td><td><span class="badge sc">不允许</span></td><td class="mono">① API 层白名单剥离；② 数据库层应用角色只读；③ 触发器层阻断。</td></tr>
+</tbody></table>
+<h2>字段属性总表</h2>
+<table><thead><tr>
+<th>name</th>
+<th>中文名</th>
+<th>type</th>
+<th>sql_type</th>
+<th>可空</th>
+<th>必填</th>
+<th>默认值</th>
+<th>写策略</th>
+<th>来源</th>
+<th>计算口径</th>
+<th>校验规则</th>
+<th>引用</th>
+<th>索引</th>
+<th>示例值</th>
+<th>敏感级别</th>
+<th>责任模块</th>
+<th>备注</th>
+</tr></thead><tbody>
+<tr>
+<td><code>id</code></td>
+<td>主键</td>
+<td>uuid</td>
+<td>uuid</td>
+<td>False</td>
+<td>True</td>
+<td>无（由应用层生成 UUIDv4）</td>
+<td><span class="badge sys">system_default</span></td>
+<td>应用层（UUIDv4）</td>
+<td>不适用</td>
+<td>非空；全局唯一</td>
+<td>无</td>
+<td>主键（PK）</td>
+<td>6f1c1d4e-2f7a-4f0c-9a55-7d1b2e3c4d50</td>
+<td>内部</td>
+<td>S1-DD-012 活动对象字段字典（本单）</td>
+<td>跨表引用统一使用该值。</td>
+</tr>
+<tr>
+<td><code>org_id</code></td>
+<td>机构 ID</td>
+<td>uuid</td>
+<td>uuid</td>
+<td>False</td>
+<td>True</td>
+<td>无（由租户上下文注入）</td>
+<td><span class="badge man">manual</span></td>
+<td>请求上下文（租户中间件）</td>
+<td>不适用</td>
+<td>非空；必须等于当前登录机构</td>
+<td>组织机构表（跨工单，接口桩）</td>
+<td>普通索引；联合索引首列</td>
+<td>9b3d5e77-0c21-4b8e-9f30-11a2b3c4d5e6</td>
+<td>内部</td>
+<td>S1-DD-012 活动对象字段字典（本单）</td>
+<td>所有查询强制带 org_id 过滤。</td>
+</tr>
+<tr>
+<td><code>site_id</code></td>
+<td>场地 ID</td>
+<td>uuid</td>
+<td>uuid</td>
+<td>False</td>
+<td>True</td>
+<td>无（由当前工作台站点注入）</td>
+<td><span class="badge man">manual</span></td>
+<td>请求上下文（站点中间件）</td>
+<td>不适用</td>
+<td>非空；必须属于本机构</td>
+<td>空间单元表（跨工单，接口桩）</td>
+<td>普通索引；联合索引首列</td>
+<td>3c9a1f22-88bd-4e17-a0c5-5e6f7a8b9c0d</td>
+<td>内部</td>
+<td>S1-DD-012 活动对象字段字典（本单）</td>
+<td>多场地时以 site_unit_id 指向具体空间单元。</td>
+</tr>
+<tr>
+<td><code>created_at</code></td>
+<td>创建时间</td>
+<td>timestamptz</td>
+<td>timestamptz</td>
+<td>False</td>
+<td>True</td>
+<td>无（写入时取数据库 now()）</td>
+<td><span class="badge sys">system_default</span></td>
+<td>数据库时钟</td>
+<td>写入时取当前时间戳</td>
+<td>非空</td>
+<td>无</td>
+<td>普通索引</td>
+<td>2026-03-02T09:00:00+08:00</td>
+<td>内部</td>
+<td>S1-DD-012 活动对象字段字典（本单）</td>
+<td>统一使用带时区时间。</td>
+</tr>
+<tr>
+<td><code>created_by</code></td>
+<td>创建人</td>
+<td>uuid</td>
+<td>uuid</td>
+<td>False</td>
+<td>True</td>
+<td>无（由登录态注入）</td>
+<td><span class="badge man">manual</span></td>
+<td>请求上下文（登录态）</td>
+<td>不适用</td>
+<td>非空；必须为系统用户</td>
+<td>用户与成员表（跨工单，接口桩）</td>
+<td>普通索引</td>
+<td>5d4c3b2a-1908-4f7e-8d6c-5b4a3f2e1d09</td>
+<td>内部</td>
+<td>S1-DD-012 活动对象字段字典（本单）</td>
+<td>记录动作发起者，不随负责人变更。</td>
+</tr>
+<tr>
+<td><code>updated_at</code></td>
+<td>更新时间</td>
+<td>timestamptz</td>
+<td>timestamptz</td>
+<td>False</td>
+<td>True</td>
+<td>无（每次写入时取数据库 now()）</td>
+<td><span class="badge sys">system_default</span></td>
+<td>数据库时钟</td>
+<td>每次写入时取当前时间戳</td>
+<td>非空；不早于 created_at</td>
+<td>无</td>
+<td>无</td>
+<td>2026-03-05T14:30:00+08:00</td>
+<td>内部</td>
+<td>S1-DD-012 活动对象字段字典（本单）</td>
+<td>由触发器维护。</td>
+</tr>
+<tr>
+<td><code>deleted_at</code></td>
+<td>删除时间</td>
+<td>timestamptz</td>
+<td>timestamptz</td>
+<td>True</td>
+<td>False</td>
+<td>无（NULL 表示未删除）</td>
+<td><span class="badge sys">system_default</span></td>
+<td>软删除动作</td>
+<td>执行软删除时写入当前时间戳</td>
+<td>NULL 或非空；软删除后不可恢复</td>
+<td>无</td>
+<td>普通索引（配合唯一约束部分索引）</td>
+<td>无</td>
+<td>内部</td>
+<td>S1-DD-012 活动对象字段字典（本单）</td>
+<td>软删除为唯一删除方式；活动已产生签到记录时禁止软删除。</td>
+</tr>
+<tr>
+<td><code>title</code></td>
+<td>活动名称</td>
+<td>string</td>
+<td>varchar(120)</td>
+<td>False</td>
+<td>True</td>
+<td>无</td>
+<td><span class="badge man">manual</span></td>
+<td>活动运营人工录入</td>
+<td>不适用</td>
+<td>非空；去首尾空白后长度 2–120；同一机构内不允许重名</td>
+<td>无</td>
+<td>普通索引；唯一索引 (org_id, title) WHERE deleted_at IS NULL</td>
+<td>2026 春季产业协同供需对接会</td>
+<td>公开</td>
+<td>S1-EVT 活动运营</td>
+<td>小程序端与官网的展示主标题。</td>
+</tr>
+<tr>
+<td><code>subtitle</code></td>
+<td>副标题</td>
+<td>string</td>
+<td>varchar(200)</td>
+<td>True</td>
+<td>False</td>
+<td>无（NULL）</td>
+<td><span class="badge man">manual</span></td>
+<td>活动运营人工录入</td>
+<td>不适用</td>
+<td>长度 ≤ 200；可为空</td>
+<td>无</td>
+<td>无</td>
+<td>机器人产业链上下游专场</td>
+<td>公开</td>
+<td>S1-EVT 活动运营</td>
+<td>用于官网列表页一句话说明。</td>
+</tr>
+<tr>
+<td><code>event_type</code></td>
+<td>活动类型</td>
+<td>enum</td>
+<td>text</td>
+<td>False</td>
+<td>True</td>
+<td>public_event（公开活动）</td>
+<td><span class="badge man">manual</span></td>
+<td>活动运营人工选择</td>
+<td>不适用</td>
+<td>必须取 event_type 枚举之一；status 进入 registration_open 后不可修改</td>
+<td>枚举 event_type：public_event / member_exclusive / closed_meeting / bootcamp / roadshow</td>
+<td>普通索引；联合索引 (org_id, event_type, starts_at)</td>
+<td>bootcamp</td>
+<td>公开</td>
+<td>S1-EVT 活动运营</td>
+<td>验收标准 1：类型共 5 种，定义见 EVENT_TYPE。</td>
+</tr>
+<tr>
+<td><code>topic_tags</code></td>
+<td>主题标签</td>
+<td>string[]</td>
+<td>text[]</td>
+<td>False</td>
+<td>True</td>
+<td>空数组（不允许 NULL）</td>
+<td><span class="badge man">manual</span></td>
+<td>活动运营人工录入（多选标签字典）</td>
+<td>不适用</td>
+<td>非空；元素去重后 1–10 个；单个标签长度 ≤ 24；必须命中标签字典</td>
+<td>标签字典表（跨工单，接口桩）</td>
+<td>GIN 索引（支持包含查询）</td>
+<td>[&#x27;智能制造&#x27;, &#x27;供应链协同&#x27;]</td>
+<td>公开</td>
+<td>S1-EVT 活动运营</td>
+<td>标签字典由标签字典工单提供，本单只登记引用。</td>
+</tr>
+<tr>
+<td><code>starts_at</code></td>
+<td>开始时间</td>
+<td>timestamptz</td>
+<td>timestamptz</td>
+<td>False</td>
+<td>True</td>
+<td>无</td>
+<td><span class="badge man">manual</span></td>
+<td>活动运营人工录入</td>
+<td>不适用</td>
+<td>非空；必须早于 ends_at；不早于当前时间（仅草稿态）</td>
+<td>无</td>
+<td>联合索引 (org_id, starts_at)</td>
+<td>2026-03-10T13:30:00+08:00</td>
+<td>公开</td>
+<td>S1-EVT 活动运营</td>
+<td>驱动状态机自动流转。</td>
+</tr>
+<tr>
+<td><code>ends_at</code></td>
+<td>结束时间</td>
+<td>timestamptz</td>
+<td>timestamptz</td>
+<td>False</td>
+<td>True</td>
+<td>无</td>
+<td><span class="badge man">manual</span></td>
+<td>活动运营人工录入</td>
+<td>不适用</td>
+<td>非空；必须晚于 starts_at；单场时长上限 72 小时</td>
+<td>无</td>
+<td>无</td>
+<td>2026-03-10T17:30:00+08:00</td>
+<td>公开</td>
+<td>S1-EVT 活动运营</td>
+<td>与 starts_at 同属一组时间字段。</td>
+</tr>
+<tr>
+<td><code>timezone</code></td>
+<td>时区</td>
+<td>string</td>
+<td>varchar(64)</td>
+<td>False</td>
+<td>True</td>
+<td>Asia/Shanghai</td>
+<td><span class="badge man">manual</span></td>
+<td>机构设置（可覆盖）</td>
+<td>不适用</td>
+<td>非空；必须是合法 IANA 时区名</td>
+<td>无</td>
+<td>无</td>
+<td>Asia/Shanghai</td>
+<td>内部</td>
+<td>S1-EVT 活动运营</td>
+<td>仅用于展示口径；库内存 UTC 带时区时间。</td>
+</tr>
+<tr>
+<td><code>site_unit_id</code></td>
+<td>场地空间单元 ID</td>
+<td>uuid</td>
+<td>uuid</td>
+<td>False</td>
+<td>True</td>
+<td>无</td>
+<td><span class="badge man">manual</span></td>
+<td>活动运营人工选择（来自空间单元目录）</td>
+<td>不适用</td>
+<td>非空；必须存在于本机构的可用空间单元；同一时段不可重复占用</td>
+<td>空间单元表 site_unit（跨工单，接口桩）</td>
+<td>普通索引；占用冲突检查索引 (site_unit_id, starts_at, ends_at)</td>
+<td>2f8d4c6a-7e15-4b93-8d2f-9c1e3a5b7d8f</td>
+<td>内部</td>
+<td>S1-EVT 活动运营</td>
+<td>关联空间单元；本单提供接口桩，不实现目录维护。</td>
+</tr>
+<tr>
+<td><code>venue_note</code></td>
+<td>场地补充说明</td>
+<td>string</td>
+<td>varchar(200)</td>
+<td>True</td>
+<td>False</td>
+<td>无（NULL）</td>
+<td><span class="badge man">manual</span></td>
+<td>活动运营人工录入</td>
+<td>不适用</td>
+<td>长度 ≤ 200；可为空</td>
+<td>无</td>
+<td>无</td>
+<td>三层多功能厅 B 区，需提前 30 分钟签到</td>
+<td>公开</td>
+<td>S1-EVT 活动运营</td>
+<td>补充空间的不可结构化信息。</td>
+</tr>
+<tr>
+<td><code>capacity</code></td>
+<td>容量</td>
+<td>integer</td>
+<td>integer</td>
+<td>False</td>
+<td>True</td>
+<td>无</td>
+<td><span class="badge man">manual</span></td>
+<td>活动运营人工录入</td>
+<td>不适用（约束已通过人数不得超过容量）</td>
+<td>非空；取值 1–10000；不得小于已通过的报名人数</td>
+<td>无</td>
+<td>无</td>
+<td>120</td>
+<td>内部</td>
+<td>S1-EVT 活动运营</td>
+<td>含嘉宾与工作人员占用；占用校验在报名事务内加锁执行。</td>
+</tr>
+<tr>
+<td><code>require_approval</code></td>
+<td>是否需要审核</td>
+<td>boolean</td>
+<td>boolean</td>
+<td>False</td>
+<td>True</td>
+<td>false</td>
+<td><span class="badge man">manual</span></td>
+<td>活动运营人工设置</td>
+<td>不适用</td>
+<td>非空；不得为 NULL</td>
+<td>无</td>
+<td>无</td>
+<td>true</td>
+<td>内部</td>
+<td>S1-EVT 活动运营</td>
+<td>true 时报名进入 enrollment_status=pending_review。</td>
+</tr>
+<tr>
+<td><code>allow_waitlist</code></td>
+<td>是否允许候补</td>
+<td>boolean</td>
+<td>boolean</td>
+<td>False</td>
+<td>True</td>
+<td>false</td>
+<td><span class="badge man">manual</span></td>
+<td>活动运营人工设置</td>
+<td>不适用</td>
+<td>非空；不得为 NULL；require_approval=true 时本项必须为 true</td>
+<td>无</td>
+<td>无</td>
+<td>true</td>
+<td>内部</td>
+<td>S1-EVT 活动运营</td>
+<td>true 时容量占满后新报名进入 waitlisted。</td>
+</tr>
+<tr>
+<td><code>registration_deadline</code></td>
+<td>报名截止时间</td>
+<td>timestamptz</td>
+<td>timestamptz</td>
+<td>True</td>
+<td>False</td>
+<td>无（NULL 表示不单设截止，随活动开始时间截止）</td>
+<td><span class="badge man">manual</span></td>
+<td>活动运营人工录入</td>
+<td>不适用</td>
+<td>可为空；非空时必须早于 starts_at；不早于当前时间（仅草稿态）</td>
+<td>无</td>
+<td>无</td>
+<td>2026-03-09T18:00:00+08:00</td>
+<td>公开</td>
+<td>S1-EVT 活动运营</td>
+<td>到达该时间系统把状态从 registration_open 推进到 upcoming。</td>
+</tr>
+<tr>
+<td><code>registration_opened_at</code></td>
+<td>报名开放时间</td>
+<td>timestamptz</td>
+<td>timestamptz</td>
+<td>True</td>
+<td>False</td>
+<td>无（NULL 表示随状态进入报名中即开放）</td>
+<td><span class="badge man">manual</span></td>
+<td>活动运营人工录入</td>
+<td>不适用</td>
+<td>可为空；非空时必须早于 registration_deadline</td>
+<td>无</td>
+<td>无</td>
+<td>2026-03-01T10:00:00+08:00</td>
+<td>公开</td>
+<td>S1-EVT 活动运营</td>
+<td>支持定时开报名。</td>
+</tr>
+<tr>
+<td><code>speakers</code></td>
+<td>主讲人与嘉宾</td>
+<td>jsonb</td>
+<td>jsonb</td>
+<td>False</td>
+<td>True</td>
+<td>空数组（不允许 NULL）</td>
+<td><span class="badge man">manual</span></td>
+<td>活动运营人工录入（嘉宾档案表关联）</td>
+<td>不适用</td>
+<td>非空；数组元素 0–20 个；每项必须含 name / role / org_name</td>
+<td>嘉宾档案 speaker（跨工单，接口桩）；枚举 speaker_role</td>
+<td>GIN 索引（支持按嘉宾检索）</td>
+<td>[{&quot;name&quot;: &quot;示例讲师甲&quot;, &quot;role&quot;: &quot;speaker&quot;, &quot;org_name&quot;: &quot;示例科技&quot;}]</td>
+<td>公开</td>
+<td>S1-EVT 活动运营</td>
+<td>本单示例全部为虚构人物与虚构企业名，不含真实个人信息。</td>
+</tr>
+<tr>
+<td><code>cover_image_url</code></td>
+<td>封面图地址</td>
+<td>string</td>
+<td>varchar(500)</td>
+<td>True</td>
+<td>False</td>
+<td>无（NULL 表示未上传）</td>
+<td><span class="badge man">manual</span></td>
+<td>活动运营上传后写入对象存储地址</td>
+<td>不适用</td>
+<td>可为空；非空时必须是 https 绝对地址且属于机构自有对象存储</td>
+<td>媒体资源表 media_asset（跨工单，接口桩）</td>
+<td>无</td>
+<td>https://media.example-space.com/events/2026-spring-cover.png</td>
+<td>公开</td>
+<td>S1-EVT 活动运营</td>
+<td>只存地址不存二进制；图片本体走统一媒体服务。</td>
+</tr>
+<tr>
+<td><code>cover_image_alt</code></td>
+<td>封面图替代文本</td>
+<td>string</td>
+<td>varchar(120)</td>
+<td>True</td>
+<td>False</td>
+<td>无（NULL）</td>
+<td><span class="badge man">manual</span></td>
+<td>活动运营人工录入</td>
+<td>不适用</td>
+<td>长度 ≤ 120；可为空</td>
+<td>无</td>
+<td>无</td>
+<td>春季供需对接会主视觉</td>
+<td>公开</td>
+<td>S1-EVT 活动运营</td>
+<td>无障碍与小程序分享卡片文案。</td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td>状态</td>
+<td>enum</td>
+<td>text</td>
+<td>False</td>
+<td>True</td>
+<td>draft（草稿）</td>
+<td><span class="badge man">manual</span></td>
+<td>运营方手工设置 + 系统按时间自动流转</td>
+<td>系统按 starts_at / ends_at / registration_deadline 自动流转</td>
+<td>必须取 event_status 枚举之一；非法流转在 API 层拒绝</td>
+<td>枚举 event_status：draft / registration_open / upcoming / ongoing / finished / cancelled</td>
+<td>普通索引；联合索引 (org_id, status, starts_at)</td>
+<td>registration_open</td>
+<td>内部</td>
+<td>S1-EVT 活动运营</td>
+<td>验收标准 1：状态共 6 个，定义见 EVENT_STATUS。</td>
+</tr>
+<tr>
+<td><code>status_changed_at</code></td>
+<td>状态变更时间</td>
+<td>timestamptz</td>
+<td>timestamptz</td>
+<td>False</td>
+<td>True</td>
+<td>无（写入时取数据库 now()）</td>
+<td><span class="badge sys">system_default</span></td>
+<td>数据库时钟 / 状态流转动作</td>
+<td>状态流转时写入当前时间戳</td>
+<td>非空</td>
+<td>无</td>
+<td>无</td>
+<td>2026-03-02T11:20:00+08:00</td>
+<td>内部</td>
+<td>S1-EVT 活动运营</td>
+<td>用于状态机幂等与审计。</td>
+</tr>
+<tr>
+<td><code>owner_id</code></td>
+<td>负责人</td>
+<td>uuid</td>
+<td>uuid</td>
+<td>False</td>
+<td>True</td>
+<td>无</td>
+<td><span class="badge man">manual</span></td>
+<td>活动运营人工指定</td>
+<td>不适用</td>
+<td>非空；必须是本机构成员且具备活动运营角色</td>
+<td>用户与成员表 member（跨工单，接口桩）</td>
+<td>普通索引</td>
+<td>7e6d5c4b-3a29-4818-b7c6-5d4e3f2a1b0c</td>
+<td>内部</td>
+<td>S1-EVT 活动运营</td>
+<td>与 created_by 不同：负责人可变更，创建人不可变更。</td>
+</tr>
+<tr>
+<td><code>attended_count</code></td>
+<td>到场人数</td>
+<td>integer</td>
+<td>integer</td>
+<td>False</td>
+<td>True</td>
+<td>0</td>
+<td><span class="badge sc">system_computed</span></td>
+<td>系统（签到模块按签到记录统计）</td>
+<td>COUNT(签到记录 WHERE 状态=有效 AND 活动=本活动)；随签到流水增量累加，活动结束后按签到表全量重算一次</td>
+<td>非空；取值 ≥ 0；不得超过 capacity；API 层拒绝任何人工写入</td>
+<td>签到记录表 checkin_record（跨工单，接口桩）</td>
+<td>无（只读派生值，不建索引）</td>
+<td>86</td>
+<td>内部</td>
+<td>S1-CHK 签到</td>
+<td>验收标准 2：由系统计算，不可手填。</td>
+</tr>
+<tr>
+<td><code>onsite_match_request_count</code></td>
+<td>现场对接请求数</td>
+<td>integer</td>
+<td>integer</td>
+<td>False</td>
+<td>True</td>
+<td>0</td>
+<td><span class="badge sc">system_computed</span></td>
+<td>系统（资源对接模块按对接请求统计）</td>
+<td>COUNT(对接请求 WHERE 活动=本活动 AND 状态≠已撤销)；统计口径按「发起方提交即计一次」</td>
+<td>非空；取值 ≥ 0；API 层拒绝任何人工写入</td>
+<td>资源对接请求表 match_request（跨工单，接口桩）</td>
+<td>无（只读派生值，不建索引）</td>
+<td>34</td>
+<td>内部</td>
+<td>S1-MCH 资源对接</td>
+<td>验收标准 2：由系统计算，不可手填。</td>
+</tr>
+<tr>
+<td><code>post_event_opportunity_count</code></td>
+<td>会后商机数</td>
+<td>integer</td>
+<td>integer</td>
+<td>False</td>
+<td>True</td>
+<td>0</td>
+<td><span class="badge sc">system_computed</span></td>
+<td>系统（CRM 按活动归因商机统计）</td>
+<td>COUNT(商机 WHERE 归因活动=本活动 AND 商机来源=活动)；会后结算期内每小时增量刷新，活动结束后做一次全量重算</td>
+<td>非空；取值 ≥ 0；API 层拒绝任何人工写入</td>
+<td>商机表 opportunity（跨工单，接口桩）</td>
+<td>无（只读派生值，不建索引）</td>
+<td>12</td>
+<td>内部</td>
+<td>S1-CRM 商机与客户</td>
+<td>验收标准 2：由系统计算，不可手填。</td>
+</tr>
+<tr>
+<td><code>registration_count</code></td>
+<td>报名人数</td>
+<td>integer</td>
+<td>integer</td>
+<td>False</td>
+<td>True</td>
+<td>0</td>
+<td><span class="badge sc">system_computed</span></td>
+<td>系统（报名模块按报名记录统计）</td>
+<td>COUNT(报名记录 WHERE 状态 IN (已通过, 已到场))；候补与待审核不计入</td>
+<td>非空；取值 ≥ 0；不得超过 capacity</td>
+<td>报名记录表 enrollment（跨工单，接口桩）</td>
+<td>无（只读派生值）</td>
+<td>97</td>
+<td>内部</td>
+<td>S1-EVT 活动运营</td>
+<td>容量占用校验与候补补位都以此为准。</td>
+</tr>
+<tr>
+<td><code>waitlist_count</code></td>
+<td>候补人数</td>
+<td>integer</td>
+<td>integer</td>
+<td>False</td>
+<td>True</td>
+<td>0</td>
+<td><span class="badge sc">system_computed</span></td>
+<td>系统（报名模块按报名记录统计）</td>
+<td>COUNT(报名记录 WHERE 状态=候补中)</td>
+<td>非空；取值 ≥ 0</td>
+<td>报名记录表 enrollment（跨工单，接口桩）</td>
+<td>无（只读派生值）</td>
+<td>13</td>
+<td>内部</td>
+<td>S1-EVT 活动运营</td>
+<td>allow_waitlist=false 时恒为 0。</td>
+</tr>
+<tr>
+<td><code>attendee_remark</code></td>
+<td>活动说明</td>
+<td>text</td>
+<td>text</td>
+<td>True</td>
+<td>False</td>
+<td>无（NULL）</td>
+<td><span class="badge man">manual</span></td>
+<td>活动运营人工录入</td>
+<td>不适用</td>
+<td>长度 ≤ 5000；可为空</td>
+<td>无</td>
+<td>无</td>
+<td>议程与参会须知见小程序端活动详情页。</td>
+<td>公开</td>
+<td>S1-EVT 活动运营</td>
+<td>富文本由前端渲染，库内存纯文本。</td>
+</tr>
+<tr>
+<td><code>publish_at</code></td>
+<td>发布时间</td>
+<td>timestamptz</td>
+<td>timestamptz</td>
+<td>True</td>
+<td>False</td>
+<td>无（NULL 表示未发布）</td>
+<td><span class="badge man">manual</span></td>
+<td>活动运营人工录入</td>
+<td>不适用</td>
+<td>可为空；非空时不得早于 created_at</td>
+<td>无</td>
+<td>无</td>
+<td>2026-03-02T12:00:00+08:00</td>
+<td>公开</td>
+<td>S1-EVT 活动运营</td>
+<td>官网与小程序可见性以本字段与 status 共同决定。</td>
+</tr>
+</tbody></table>
+</body></html>
