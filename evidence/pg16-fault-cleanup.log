@@ -1,34 +1,19 @@
+[fault] 起始基线：以 event_dict_verify_event 开头的表 0 个（不删除任何既有表）
 [fault] 起始状态：三个前缀的残留角色 0 个
-[fault] 已建临时登录角色 event_neg_runner_5525c34a（LOGIN + CREATEROLE，无建表权；口令随机且不回显）
+[fault] 已建临时登录角色 event_neg_runner_061e1d56（LOGIN + CREATEROLE，无建表权；口令随机且不回显）
 [fault] 以该角色运行 pg16_verify.py（预期在建表 DDL 处失败）：
-    | [pg16] PG16_URL 形态校验通过：postgresql://event_neg_runner_5525c34a:***@<db-host>:<db-port>/<db-name>
+    | [pg16] PG16_URL 形态校验通过：postgresql://event_neg_runner_061e1d56:***@<db-host>:<db-port>/<db-name>
     | [pg16] 版本与扩展：
     |   PostgreSQL 16.16 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 12.3.0 20230508 (Anolis OS 12.3.0-15), 64-bit
     |   server_version_num = 160016
     |   extensions: plpgsql 1.0, vector 0.8.7
-    | [pg16] 清理环境（幂等）：
-    |   本次随机临时角色：
-    |     compute_writer = event_compute_writer_6d0ffabf
-    |     app_role       = event_app_role_6d0ffabf
-    |     app_login      = event_app_login_6d0ffabf
-    | [pg16] 建表（字典生成的 DDL，含触发器/最小授权；DDL 幂等创建 cw/app）：
-    | [pg16] 清理：DROP TABLE IF EXISTS event_dict_verify_event
-    | [pg16] 清理：已删除临时角色 event_compute_writer_6d0ffabf, event_app_role_6d0ffabf, event_app_login_6d0ffabf（REVOKE 后再 DROP）
-    | [pg16] 残留检查：pg_roles 中已无这三个角色（零残留）
-    | Traceback (most recent call last):
-    |   File ".\scripts\pg16_verify.py", line 443, in <module>
-    |     raise SystemExit(main())
-    |                      ^^^^^^
-    |   File ".\scripts\pg16_verify.py", line 334, in main
-    |     cur.execute(render_full_ddl(TABLE, compute_role, app_role))
-    |   File "<host-path>", line 117, in execute
-    |     raise ex.with_traceback(None)
-    | psycopg.errors.InvalidSchemaName: no schema has been selected to create in
-    | LINE 16: CREATE TABLE IF NOT EXISTS event_dict_verify_event (
-    |                                     ^
+    | [pg16] 选择本次随机临时对象名（只探测，不清理任何既有对象）：
+    | [pg16] FAIL：数据库层执行失败：permission denied for schema public
+    | [pg16] 清理：本次未创建测试表，未发任何 DROP
+    | [pg16] 残留检查：本次未创建临时角色（零残留）
 [fault] 子进程退出码 = 1（期望非 0）
 [fault] 失败后的残留检查：
     SELECT rolname FROM pg_roles WHERE rolname LIKE 'event_compute_writer_%' 等三个前缀 -> 0 个（期望 0）
-    测试表 event_dict_verify_event 是否存在 -> False（期望 False）
+    以 event_dict_verify_event 开头的表新增 0 个（期望 0；基线 0 个原样保留）
 [fault] PASS：真实失败已被触发，且异常路径清理干净（角色与表均零残留）
-[fault] 已删除本脚本的临时登录角色 event_neg_runner_5525c34a
+[fault] 已删除本脚本的临时登录角色 event_neg_runner_061e1d56

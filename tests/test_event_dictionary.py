@@ -739,3 +739,102 @@ def test_ext_fault_cleanup_script_present():
     assert "CREATEROLE" in src
     assert "pg_roles where rolname like any" in src.lower(), "必须真的查 pg_roles 统计残留"
 
+
+# ── EXT：数据库脚本必须只动「自己创建的对象」（不删别人的表/角色） ────────────
+
+
+def _pg16_src() -> str:
+    from pathlib import Path
+
+    return (Path(__file__).resolve().parents[1] / "scripts" / "pg16_verify.py").read_text(
+        encoding="utf-8")
+
+
+def test_ext_pg16_table_name_is_random_not_fixed():
+    """EXT：验证用表名必须带随机后缀，不能是固定名（固定名会撞上别人的表）。"""
+    src = _pg16_src()
+    assert "TABLE_PREFIX" in src, "表名必须以固定前缀 + 随机后缀的方式生成"
+    assert "def _pick_table" in src, "需要一个先探测再取名的函数"
+    assert "to_regclass" in src, "取名前必须用 to_regclass 探测同名表"
+    assert "token_hex(4)" in src, "随机后缀应由 secrets.token_hex(4) 产生"
+    assert "DROP TABLE IF EXISTS \" + TABLE" not in src, "不得再对固定表名发无条件 DROP"
+
+
+def test_ext_pg16_cleanup_only_drops_self_created():
+    """EXT：只有本次创建的表才允许 DROP；未创建时清理必须不发 DDL。"""
+    pg = _load_script("pg16_verify")
+
+    class FakeCur:
+        def __init__(self):
+            self.executed = []
+
+        def execute(self, sql, params=None):
+            self.executed.append(sql)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    cur = FakeCur()
+    conn = type("C", (), {"cursor": lambda self: cur, "close": lambda self: None})()
+
+    # 三种「没建过表」的情形：都必须零 DDL
+    pg._cleanup(conn, table=None, table_created=False)
+    pg._cleanup(conn, table="event_dict_verify_event_deadbeef", table_created=False)
+    pg._cleanup(None, table="event_dict_verify_event_deadbeef", table_created=False)
+    assert all("DROP" not in sql.upper() for sql in cur.executed), \
+        "未创建的表不得出现在 DROP 里：%r" % (cur.executed,)
+
+    # 只有 created=True 且名字存在时才发 DROP
+    pg._cleanup(conn, table="event_dict_verify_event_deadbeef", table_created=True)
+    drops = [sql for sql in cur.executed if "DROP TABLE" in sql.upper()]
+    assert len(drops) == 1 and "event_dict_verify_event_deadbeef" in drops[0], \
+        "本次自建的表必须被清理：%r" % (cur.executed,)
+
+
+def test_ext_pg16_role_collision_never_drops_existing_role():
+    """EXT：临时角色撞名时只能换后缀重试，不能 DROP 既有角色。"""
+    pg = _load_script("pg16_verify")
+    src = _pg16_src()
+
+    assert "def _pick_roles" in src
+    pick = src[src.index("def _pick_roles"):]
+    pick = pick[:pick.index("\ndef ", 1)] if "\ndef " in pick[1:] else pick
+    assert "DROP ROLE" not in pick.upper(), "取名阶段绝不能 DROP 任何既有角色"
+    assert "range(3)" in pick, "撞名最多重试三次"
+    assert "raise RuntimeError" in pick, "三次都撞必须报错退出，而不是删掉别人的角色"
+    assert "160000" in (pg.__doc__ or "")
+
+
+def test_ext_pg16_abort_path_has_no_ddl():
+    """EXT：URL 校验/版本闸门失败的中止路径必须是零 DDL（不建也不删）。"""
+    src = _pg16_src()
+    head = src[:src.index("def main(")]
+
+    # 版本闸门必须出现在取名/建表之前，否则中止路径会留下对象
+    assert "server_version_num" in src
+    assert src.index("server_version_num") < src.index("_pick_table("), \
+        "版本闸门必须早于取名与建表，否则中止路径会留下对象"
+    assert "_pick_table(" in src and "table_created = True" in src, \
+        "建表动作必须由 created 标记保护"
+    # main 在取名（_pick_table）之前的一段只能是校验：不得出现任何破坏性语句
+    pre = src[src.index("def main("):src.index("_pick_table(")]
+    for word in ("DROP ", "CREATE ", "ALTER ", "GRANT ", "REVOKE ", "TRUNCATE "):
+        assert word not in pre, "校验阶段不得出现破坏性语句：%s" % word
+
+
+def test_ext_safety_cases_script_covers_existing_table():
+    """EXT：仓库自带的负向用例必须真的预置同名表、插入可辨认的行并断言其存活。"""
+    from pathlib import Path
+
+    src = (Path(__file__).resolve().parents[1] / "scripts" / "pg16_safety_cases.py").read_text(
+        encoding="utf-8")
+    assert "BUYER-PRODUCTION-ROW-A" in src and "BUYER-PRODUCTION-ROW-B" in src
+    assert "LEGACY_TABLE" in src, "旧固定表名的场景也要覆盖（正常跑不得碰既有表）"
+    assert "已存在同名表" in src
+    for word in ("CREATE", "DROP", "ALTER", "GRANT", "REVOKE", "TRUNCATE"):
+        assert word in src, "中止路径的 SQL 序列必须逐个检查破坏性关键字：%s" % word
+    assert "return 2" in src, "缺 PG16_URL 时必须显式 SKIP（退出码 2），不能静默 PASS"
+

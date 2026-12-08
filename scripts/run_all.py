@@ -240,13 +240,15 @@ def _sync_evidence(py: str) -> None:
         ("ac-states.log", [py, "scripts/gen_ac_states.py"]),
     ]
     for name, argv in jobs:
-        (ev / name).write_text(scrub_host_paths(_capture(argv, env)), encoding="utf-8")
+        (ev / name).write_text(scrub_host_paths(_capture(argv, env)), encoding="utf-8", newline="\n")
     if env.get("PG16_URL"):
         (ev / "pg16-verify.log").write_text(
-            scrub_db_target(scrub_host_paths(_capture([py, "scripts/pg16_verify.py"], env))), encoding="utf-8")
+            scrub_db_target(scrub_host_paths(_capture([py, "scripts/pg16_verify.py"], env))), encoding="utf-8", newline="\n")
         (ev / "pg16-fault-cleanup.log").write_text(
-            scrub_db_target(scrub_host_paths(_capture([py, "scripts/pg16_fault_cleanup.py"], env))), encoding="utf-8")
-    print("[run_all] evidence/ 已同步 %d 份日志" % (len(jobs) + (2 if env.get("PG16_URL") else 0)),
+            scrub_db_target(scrub_host_paths(_capture([py, "scripts/pg16_fault_cleanup.py"], env))), encoding="utf-8", newline="\n")
+        (ev / "pg16-safety-cases.log").write_text(
+            scrub_db_target(scrub_host_paths(_capture([py, "scripts/pg16_safety_cases.py"], env))), encoding="utf-8", newline="\n")
+    print("[run_all] evidence/ 已同步 %d 份日志" % (len(jobs) + (3 if env.get("PG16_URL") else 0)),
           flush=True)
 
 
@@ -298,30 +300,40 @@ def main() -> int:
 
     env = dict(os.environ)
     if env.get("PG16_URL"):
-        # 步骤 4 两步同属数据库层：正向强制点验证 + 异常路径清理的负向验证。
-        # 第二条刻意制造一次真实失败（半权身份跑 pg16_verify），并在失败后证明零残留。
+        # 步骤 4 三步同属数据库层：正向强制点验证、异常路径清理、脚本自身的安全负向用例。
+        # 第二条刻意制造一次真实失败（半权身份跑 pg16_verify），并在失败后证明零残留；
+        # 第三条证明脚本不会删除不属于它的表：既有同名表必须原样保留、中止路径零 DDL。
+        db_runs = [
+            ("步骤 4/8：PostgreSQL 16 数据库层验证（AC2 强制点）", "scripts/pg16_verify.py"),
+            ("步骤 4/8（续）：异常路径清理负向验证（中途失败必须零残留）", "scripts/pg16_fault_cleanup.py"),
+            ("步骤 4/8（续）：脚本自身安全负向用例（既有同名表保留 / 中止路径零 DDL）",
+             "scripts/pg16_safety_cases.py"),
+        ]
+        results = []
         try:
-            ok1, out1, rc1 = run_step(
-                "步骤 4/8：PostgreSQL 16 数据库层验证（AC2 强制点）",
-                [py, "scripts/pg16_verify.py"], env=env)
-            ok2, out2, rc2 = run_step(
-                "步骤 4/8（续）：异常路径清理负向验证（中途失败必须零残留）",
-                [py, "scripts/pg16_fault_cleanup.py"], env=env)
+            for title, script in db_runs:
+                results.append((title, script) + run_step(title, [py, script], env=env))
         except OSError as exc:
             msg = "[run_all] WARN 无法启动数据库验证脚本：%s —— 本步 SKIP\n" % exc
             print("\n" + msg, end="", flush=True)
             record("步骤 4/8 数据库层验证", "SKIP", msg)
         else:
-            out = out1 + ("\n" if not out1.endswith("\n") else "") + out2
-            if rc1 == 2 or rc2 == 2:
+            out = "\n".join(item[3] for item in results)
+            if any(item[4] == 2 for item in results):
                 print("[run_all] WARN 依赖缺失，本步 SKIP（脚本退出码 2）", flush=True)
                 record("步骤 4/8 数据库层验证", "SKIP", out)
-            elif ok1 and ok2:
+            elif all(item[2] for item in results):
                 record("步骤 4/8 数据库层验证", "PASS", out)
-                # 数据库层证据与本次复跑逐字同源（清洗本机路径后落 docs/checks/）
-                (CHECKS / "pg16-verify.log").write_text(scrub_db_target(scrub_host_paths(out1)), encoding="utf-8")
-                (CHECKS / "pg16-fault-cleanup.log").write_text(scrub_db_target(scrub_host_paths(out2)), encoding="utf-8")
-                print("[run_all] docs/checks/pg16-verify.log 与 pg16-fault-cleanup.log 已刷新", flush=True)
+                # 数据库层证据与本次复跑逐字同源（清洗本机路径与库地址后落 docs/checks/）
+                log_names = {
+                    "scripts/pg16_verify.py": "pg16-verify.log",
+                    "scripts/pg16_fault_cleanup.py": "pg16-fault-cleanup.log",
+                    "scripts/pg16_safety_cases.py": "pg16-safety-cases.log",
+                }
+                for _title, script, _ok, out_i, _rc in results:
+                    log_name = log_names.get(script, script.split("/")[-1].replace(".py", ".log"))
+                    (CHECKS / log_name).write_text(scrub_db_target(scrub_host_paths(out_i)), encoding="utf-8", newline="\n")
+                print("[run_all] docs/checks/ 下三份数据库层日志已刷新", flush=True)
             else:
                 record("步骤 4/8 数据库层验证", "FAIL", out)
     else:
@@ -373,7 +385,7 @@ def main() -> int:
     if not args.no_log:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         log_path = CHECKS / ("run-all-%s.log" % stamp)
-        with log_path.open("w", encoding="utf-8") as fh:
+        with log_path.open("w", encoding="utf-8", newline="\n") as fh:
             fh.write("# 一键复跑日志 clawhunt-2363-event-object-dictionary\n")
             fh.write("# UTC 时间：%s\n" % datetime.now(timezone.utc).isoformat())
             fh.write("# Python：%s\n" % sys.version.replace("\n", " "))
@@ -386,6 +398,9 @@ def main() -> int:
                     fh.write("\n")
             fh.write("\n# 总体结果：%s\n" % ("PASS" if all_ok else "FAIL"))
         print("[run_all] 日志已写入 %s" % log_path.relative_to(ROOT).as_posix(), flush=True)
+        # evidence/run-all.log 与本轮日志逐字同源，避免仓库里留着上一次复跑的旧证据
+        (ROOT / "evidence" / "run-all.log").write_text(
+            log_path.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
         old_logs = sorted(CHECKS.glob("run-all-*.log"))
         for stale in old_logs[:-3]:
             try:

@@ -169,10 +169,31 @@
   },
   {
     "AC": "AC2",
-    "判据项": "临时角色随机化",
-    "期望值": "角色名带 secrets.token_hex(4) 随机后缀，建前查 pg_roles，清理先 REVOKE 再 DROP",
-    "实测值": "已验证：每次运行角色名不同；清理顺序 DROP TABLE → REVOKE → DROP login → DROP app",
+    "判据项": "临时对象随机化（表与角色）",
+    "期望值": "表名/角色名都带 secrets.token_hex(4) 随机后缀，取名前分别用 to_regclass 与 pg_roles 探测",
+    "实测值": "已验证：每次运行表名与角色名都不同（如 event_dict_verify_event_<8hex>）",
     "证据文件": "scripts/pg16_verify.py"
+  },
+  {
+    "AC": "AC2",
+    "判据项": "只清理本次自建对象",
+    "期望值": "未创建就不发 DDL；created 标记守住 DROP 与 DROP ROLE",
+    "实测值": "已验证：中止路径 SQL 序列只有 show server_version_num 与 select version()",
+    "证据文件": "docs/checks/pg16-safety-cases.log"
+  },
+  {
+    "AC": "AC2",
+    "判据项": "不删除不属于自己的对象",
+    "期望值": "既有同名表必须原样保留；脚本非 0 退出",
+    "实测值": "已验证：预置同名表两行数据，脚本 rc=1，表仍在、行数 2、内容一字不差",
+    "证据文件": "docs/checks/pg16-safety-cases.log"
+  },
+  {
+    "AC": "AC2",
+    "判据项": "角色撞名不删既有角色",
+    "期望值": "撞名换随机后缀重试，三次都撞报错退出，绝不 DROP 既有角色",
+    "实测值": "已验证：同前缀预置角色只会被「不删除」跳过，脚本最终报错退出",
+    "证据文件": "docs/checks/pg16-safety-cases.log"
   },
   {
     "AC": "AC2",
@@ -297,7 +318,7 @@
     "AC": "边界",
     "判据项": "用例总数",
     "期望值": "pytest 收集到的用例数",
-    "实测值": "收集到 74 个用例（tests/test_event_dictionary.py: 74）",
+    "实测值": "收集到 79 个用例（tests/test_event_dictionary.py: 79）",
     "证据文件": "docs/checks/run-all-*.log"
   }
 ]

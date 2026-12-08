@@ -54,8 +54,9 @@ RAISE EXCEPTION 'system_computed field is read-only: ...';
 
 ## 4. 实证
 
-`scripts/pg16_verify.py` 在真实 PostgreSQL 16 上跑负向安全用例。临时角色名带
-`secrets.token_hex(4)` 随机后缀（建前查 `pg_roles`，同名残留按 `REVOKE → DROP` 清理后重建）：
+`scripts/pg16_verify.py` 在真实 PostgreSQL 16 上跑负向安全用例。临时**表名与角色名**都带
+`secrets.token_hex(4)` 随机后缀，取名前分别用 `to_regclass` 与 `pg_roles` **探测**：
+撞名只换下一个后缀重试，**绝不删除、绝不覆盖既有对象**，三次都撞则明确报错退出：
 
 1. 断言不变量：应用角色不是计算角色成员、应用登录角色对计算角色无 USAGE（均 False）；
 2. 应用角色裸写计算列 → 权限层 `permission denied`；
@@ -65,6 +66,16 @@ RAISE EXCEPTION 'system_computed field is read-only: ...';
    → `permission denied to set role`（未授权成员无法自提权）；
 5. `SET ROLE event_compute_writer` 后写入成功（86 / 34 / 12）；
 6. 应用角色写业务字段 `title` 成功；非法枚举被 CHECK 拒绝；
-7. 清理顺序：`DROP TABLE → REVOKE → DROP 登录角色 → DROP 业务角色`。
+7. 清理只针对「本次自己创建的」：`created` 标记守住，没建过就不发 `DROP`；顺序为
+   `DROP TABLE（仅本次自建）→ REVOKE → DROP 登录角色 → DROP 业务角色`，之后立刻查
+   `pg_roles` 打印零残留结论。
 
-输出见 `docs/checks/pg16-verify.log`。
+输出见 `docs/checks/pg16-verify.log`。脚本自身的安全边界另由
+`scripts/pg16_safety_cases.py` 复跑证明（输出见 `docs/checks/pg16-safety-cases.log`）：
+
+- 预置同名表 `event_dict_verify_event_<固定后缀>` 并插入两行可辨认数据 → 脚本非 0 退出，
+  表仍在、行数仍为 2、内容一字不差；
+- 预置旧固定表名 `event_dict_verify_event`（上一版脚本会无条件 DROP 的名字）→ 正常跑一遍
+  后该表与数据原样保留；
+- 用假的 `psycopg` 让版本闸门看到 `150008` → 中止路径实际发出的 SQL 只有
+  `show server_version_num` 与 `select version()`，**没有任何 DDL/DCL**。

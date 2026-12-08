@@ -24,18 +24,16 @@
   - PG16_URL 先做形态校验（scheme 必须是 postgresql/postgres、必须有主机与库名），
     不合法直接以非 0 退出并解释原因，**不静默跳过**；任何输出里的口令一律隐去；
   - 连上后硬断言 server_version_num >= 160000，不是 PG16 就中止（本单判据只在 PG16 成立）；
-  - 无论正常结束、断言失败还是中途抛错，finally 统一幂等清理（DROP TABLE IF EXISTS +
-    DROP 三个临时角色），清理后立即查 pg_roles 证明零残留；清理自身失败只记日志，
-    不掩盖原始失败。
-
-临时角色的安全（可预测名 → 随机名 + 碰撞处理）：
-  - 角色名后缀由 secrets.token_hex(4) 生成，每次运行不同，避免可预测性；
-  - 建角色前先查 pg_roles：若同名角色已存在（上一轮异常残留），先按
-    「REVOKE → DROP」顺序清理再重建；三次候选均冲突则报错退出；
-  - 清理顺序固定为：DROP TABLE → REVOKE schema/成员 → DROP 登录角色 → DROP 业务角色。
+  - 临时对象只创建、不清理既有对象：表名与角色名都带 secrets.token_hex(4) 随机后缀；
+    建表前用 to_regclass 探测，建角色前查 pg_roles，撞名就换随机名重试，三次都撞则
+    报错退出——**绝不 DROP / 覆盖任何不属于本次运行的既有表或角色**；
+  - finally 只清理「本次自己创建的对象」（created 标记）：未创建就不发任何 DDL；
+    版本闸门/URL 校验失败等中止路径零 DDL；清理后立即查 pg_roles 证明零残留，
+    清理自身失败只记日志，不掩盖原始失败；
+  - 清理顺序固定为：DROP 自建表 → REVOKE schema/成员 → DROP 登录角色 → DROP 业务角色。
 
 实测内容：
-  1. 用随机后缀建三个临时角色（跑完全部 DROP，不污染共享库）：
+  1. 用随机后缀建三个临时角色（只 DROP 本次自建的角色）：
      <cw> 计算任务角色、<app> 应用角色、<login> 应用登录角色（NOLOGIN）；
      并断言 app/login 都不是 cw 的成员；
   2. 用字典生成的 DDL 建表（含触发器、表级最小授权；DDL 幂等创建 cw/app）；
@@ -49,7 +47,7 @@
   7. [正向] SET ROLE 计算角色后写计算列 → 成功；
   8. 应用角色 UPDATE 业务字段（title）→ 成功（触发器只拦计算列，不误伤业务字段）；
   9. 应用/计算角色写非法状态、非法类型 → 被 CHECK 约束拒绝；
- 10. 清理：DROP TABLE + 按序 DROP 三个临时角色（幂等，先 REVOKE 再 DROP）。
+ 10. 清理：只 DROP 本次自建的表与角色（幂等，先 REVOKE 再 DROP）。
 """
 
 from __future__ import annotations
@@ -65,7 +63,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from event_dict.sql import render_full_ddl  # noqa: E402
 
-TABLE = "event_dict_verify_event"
+TABLE_PREFIX = "event_dict_verify_event"
 
 COMPUTED_COLUMNS = (
     "attended_count",
@@ -80,8 +78,9 @@ def log(msg: str) -> None:
     print(msg, flush=True)
 
 
-INSERT_SQL = (
-    "INSERT INTO " + TABLE + " ("
+def _insert_sql(table: str) -> str:
+    return (
+        "INSERT INTO " + table + " ("
     "id, org_id, site_id, created_at, created_by, updated_at, deleted_at, "
     "title, event_type, topic_tags, starts_at, ends_at, timezone, "
     "site_unit_id, capacity, require_approval, allow_waitlist, "
@@ -122,10 +121,25 @@ def _role_exists(cur, name: str) -> bool:
     return cur.fetchone() is not None
 
 
-def _pick_roles(cur):
-    """生成随机后缀的三个临时角色名；若同名已存在则先安全清理。
+def _pick_table(cur):
+    """选一个带随机后缀的临时表名：只探测、只读，不清理任何对象。
 
-    返回 (compute_role, app_role, app_login_role)。三次候选仍冲突则抛错。
+    用 to_regclass 检查候选名是否已被占用；撞名就换下一个随机名，三次都被占用
+    则抛错退出。**任何情况下都不删除、不覆盖既有表**（哪怕同名）。
+    """
+    for _attempt in range(3):
+        name = TABLE_PREFIX + "_" + secrets.token_hex(4)
+        cur.execute("SELECT to_regclass(%s)", ("public." + name,))
+        if cur.fetchone()[0] is None:
+            return name
+        log("[pg16] 目标库已存在同名表 %s：不删除、不覆盖，改用下一个随机名" % name)
+    raise RuntimeError("连续三次生成的临时表名均已被占用，放弃本次验证（未执行任何 DDL）")
+
+
+def _pick_roles(cur):
+    """生成随机后缀的三个临时角色名；撞名就换名重试，绝不删除既有角色。
+
+    返回 (compute_role, app_role, app_login_role)。三次候选仍冲突则抛错退出。
     """
     for _attempt in range(3):
         suffix = secrets.token_hex(4)
@@ -135,9 +149,9 @@ def _pick_roles(cur):
         existing = [r for r in (cw, app, login) if _role_exists(cur, r)]
         if not existing:
             return cw, app, login
-        log("[pg16] 检测到同名角色残留（上一轮异常退出）：%s，按序清理后重建" % ", ".join(existing))
-        _drop_roles(cur, cw, app, login)
-    raise RuntimeError("连续三次生成的临时角色名均与现存角色冲突，放弃本次验证")
+        log("[pg16] 候选角色名已被占用：%s —— 不删除既有角色，换下一个随机后缀"
+            % ", ".join(existing))
+    raise RuntimeError("连续三次生成的临时角色名均与现存角色冲突，放弃本次验证（未删除任何角色）")
 
 
 def _drop_roles(cur, compute_role=None, app_role=None, app_login=None) -> None:
@@ -239,25 +253,30 @@ def _validate_url(url: str):
     return True, ""
 
 
-def _cleanup(conn, compute_role=None, app_role=None, app_login=None) -> None:
-    """幂等清理：测试表 + 三个临时角色，正常/异常路径共用。
+def _cleanup(conn, table=None, table_created=False, roles=()) -> None:
+    """只清理本次自己创建的对象；未创建就不发任何 DDL。
 
-    清理本身出错只记日志，绝不掩盖原始失败；角色名可能还是 None，_drop_roles 会跳过。
-    清理后立刻查 pg_roles 断言零残留，把结果打进日志（评审可据此复核）。
+    正常/异常路径共用。清理本身出错只记日志，绝不掩盖原始失败；表名/角色名可能还是
+    None，逐个跳过。清理后立刻查 pg_roles 断言零残留，把结果打进日志（评审可复核）。
     """
     if conn is None:
         return
-    names = [r for r in (compute_role, app_role, app_login) if r]
+    names = [r for r in (roles or ()) if r]
     try:
         with conn.cursor() as cur:
-            try:
-                cur.execute("DROP TABLE IF EXISTS " + TABLE)
-                log("[pg16] 清理：DROP TABLE IF EXISTS %s" % TABLE)
-            except Exception as exc:  # noqa: BLE001
-                log("[pg16] 清理测试表失败（忽略，不掩盖原始失败）：%s" % _first_line(exc))
+            if table_created and table:
+                try:
+                    cur.execute("DROP TABLE IF EXISTS " + table)
+                    log("[pg16] 清理：DROP TABLE IF EXISTS %s（本次自建）" % table)
+                except Exception as exc:  # noqa: BLE001
+                    log("[pg16] 清理测试表失败（忽略，不掩盖原始失败）：%s" % _first_line(exc))
+            elif table:
+                log("[pg16] 清理：%s 不是本次创建的对象，原样保留（不发 DDL）" % table)
+            else:
+                log("[pg16] 清理：本次未创建测试表，未发任何 DROP")
             if names:
                 try:
-                    _drop_roles(cur, compute_role, app_role, app_login)
+                    _drop_roles(cur, *names)
                     log("[pg16] 清理：已删除临时角色 %s（REVOKE 后再 DROP）" % ", ".join(names))
                 except Exception as exc:  # noqa: BLE001
                     log("[pg16] 清理临时角色失败（忽略，不掩盖原始失败）：%s" % _first_line(exc))
@@ -268,6 +287,8 @@ def _cleanup(conn, compute_role=None, app_role=None, app_login=None) -> None:
                                                 else "仍有残留 " + ", ".join(left)))
                 except Exception as exc:  # noqa: BLE001
                     log("[pg16] 残留检查失败：%s" % _first_line(exc))
+            else:
+                log("[pg16] 残留检查：本次未创建临时角色（零残留）")
     except Exception as exc:  # noqa: BLE001
         log("[pg16] 清理阶段异常（忽略，不掩盖原始失败）：%s" % _first_line(exc))
     finally:
@@ -300,7 +321,10 @@ def main() -> int:
 
     failures = []
     conn = None
+    table = None
+    table_created = False
     compute_role = app_role = app_login = None
+    roles_created = []
     try:
         try:
             conn = psycopg.connect(url, autocommit=True)
@@ -321,17 +345,20 @@ def main() -> int:
             cur.execute("select extname, extversion from pg_extension order by extname")
             log("  extensions: " + ", ".join("%s %s" % (n, v) for n, v in cur.fetchall()))
 
-            log("[pg16] 清理环境（幂等）：")
-            cur.execute("DROP TABLE IF EXISTS " + TABLE)
-            # 先把任何历史遗留的同名表/角色清掉（名字随机，正常不会命中）
+            log("[pg16] 选择本次随机临时对象名（只探测，不清理任何既有对象）：")
+            table = _pick_table(cur)
+            # 名字刚用 to_regclass 确认不存在，接下来由本脚本创建，故标记为自建
+            table_created = True
+            log("    table = %s" % table)
             compute_role, app_role, app_login = _pick_roles(cur)
+            roles_created = [compute_role, app_role, app_login]
             log("  本次随机临时角色：")
             log("    compute_writer = %s" % compute_role)
             log("    app_role       = %s" % app_role)
             log("    app_login      = %s" % app_login)
 
             log("[pg16] 建表（字典生成的 DDL，含触发器/最小授权；DDL 幂等创建 cw/app）：")
-            cur.execute(render_full_ddl(TABLE, compute_role, app_role))
+            cur.execute(render_full_ddl(table, compute_role, app_role))
             log("  DDL 执行成功（角色 + 表 + 索引 + 触发器 + 授权）")
 
             # 应用登录角色（模拟真实应用登录身份），只继承 app_role，绝不继承 compute_writer
@@ -352,20 +379,20 @@ def main() -> int:
                 failures.append("授权模型不变量被破坏：应用侧竟对计算角色有成员/USAGE 权限")
 
             log("[pg16] 插入一条测试活动（超级用户写入，触发器对超管放行）：")
-            cur.execute(INSERT_SQL, INSERT_PARAMS)
+            cur.execute(_insert_sql(table), INSERT_PARAMS)
             log("  INSERT 成功")
 
             # ── 4. 负向-列权限层：应用角色无计算列 UPDATE 权限 ────────
             log("[pg16] [负向-列权限层] 应用角色直接 UPDATE 计算列：")
             cur.execute("SET ROLE " + app_role)
             _expect_reject("应用角色裸写 attended_count", cur,
-                           "UPDATE " + TABLE + " SET attended_count = %(v)s", {"v": 999}, failures)
+                           "UPDATE " + table + " SET attended_count = %(v)s", {"v": 999}, failures)
             cur.execute("RESET ROLE")
 
             # ── 5. 负向-触发器层：最坏误配 + 旧会话开关也绕不过 ────────
             log("[pg16] [负向-触发器层] 模拟最坏误配：先给应用角色临时授予计算列 UPDATE，")
             log("  再由应用角色 SET event.allow_computed_write = 'on'（旧版开关）后写计算列：")
-            cur.execute("GRANT UPDATE (%s) ON %s TO %s" % (COMPUTED_COL_LIST, TABLE, app_role))
+            cur.execute("GRANT UPDATE (%s) ON %s TO %s" % (COMPUTED_COL_LIST, table, app_role))
             log("  已临时授予应用角色计算列 UPDATE（此刻唯一的防线就是触发器）")
             cur.execute("SET ROLE " + app_role)
             cur.execute("SET event.allow_computed_write = 'on'")
@@ -374,7 +401,7 @@ def main() -> int:
                 % cur.fetchone()[0])
             for col in COMPUTED_COLUMNS:
                 _expect_reject("应用角色在旧开关为 on 时写 %s" % col, cur,
-                               "UPDATE " + TABLE + " SET " + col + " = %(v)s", {"v": 999}, failures)
+                               "UPDATE " + table + " SET " + col + " = %(v)s", {"v": 999}, failures)
             cur.execute("RESET ROLE")
 
             # ── 6. 负向-自提权：应用登录角色 SET ROLE 应用角色后，再 SET ROLE 计算角色被拒 ──
@@ -398,12 +425,12 @@ def main() -> int:
             log("[pg16] [正向] SET ROLE %s 后写计算列：" % compute_role)
             cur.execute("SET ROLE " + compute_role)
             _expect_ok("计算角色写三个计算列", cur,
-                       "UPDATE " + TABLE + " SET attended_count = 86, "
+                       "UPDATE " + table + " SET attended_count = 86, "
                        "onsite_match_request_count = 34, post_event_opportunity_count = 12",
                        None, failures)
             cur.execute("RESET ROLE")
             cur.execute("SELECT attended_count, onsite_match_request_count, "
-                        "post_event_opportunity_count FROM " + TABLE)
+                        "post_event_opportunity_count FROM " + table)
             row = cur.fetchone()
             log("  写入后读回：attended=%s match=%s opportunity=%s" % row)
             if row != (86, 34, 12):
@@ -412,7 +439,7 @@ def main() -> int:
             log("[pg16] [正向] 应用角色写业务字段 title：")
             cur.execute("SET ROLE " + app_role)
             _expect_ok("应用角色写业务字段 title", cur,
-                       "UPDATE " + TABLE + " SET title = %(v)s",
+                       "UPDATE " + table + " SET title = %(v)s",
                        {"v": "2026 春季产业协同供需对接会（改期）"}, failures)
             cur.execute("RESET ROLE")
 
@@ -423,12 +450,19 @@ def main() -> int:
                 ("event_type", "webinar", "非法类型"),
             ):
                 _expect_reject(label, cur,
-                               "UPDATE " + TABLE + " SET " + column + " = %(v)s", {"v": value}, failures)
+                               "UPDATE " + table + " SET " + column + " = %(v)s", {"v": value}, failures)
             cur.execute("RESET ROLE")
 
             log("[pg16] 清理交由 finally 统一执行（正常与异常同一条路径，幂等）")
+    except RuntimeError as exc:  # noqa: BLE001
+        log("[pg16] FAIL：%s" % exc)
+        return 1
+    except Exception as exc:  # noqa: BLE001
+        # 任何数据库层异常都走同一条收尾路径：先打一行可读原因，再由 finally 清理。
+        log("[pg16] FAIL：数据库层执行失败：%s" % _first_line(exc))
+        return 1
     finally:
-        _cleanup(conn, compute_role, app_role, app_login)
+        _cleanup(conn, table=table, table_created=table_created, roles=roles_created)
 
     if failures:
         log("[pg16] 失败项：")

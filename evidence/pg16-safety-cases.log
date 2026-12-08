@@ -1,0 +1,25 @@
+[safety] 运行 pg16_verify.py 的安全负向用例
+[B] 中止路径（模拟 PG15 → 版本闸门）是否零 DDL：
+  [OK] 版本闸门中止时退出码非 0 : rc=1
+  [OK] 输出说明触发版本闸门
+  实际发出的 SQL 序列：
+    - show server_version_num
+    - select version()
+  [OK] 中止路径不含任何 DDL/DCL : 命中 0 条
+  [OK] 确实执行过版本查询（证明走的是闸门而不是没连上）
+[A] 既有同名表是否被保留（表名固定为 event_dict_verify_event_feedface）：
+  预置：event_dict_verify_event_feedface 共 2 行（BUYER-PRODUCTION-ROW-A/B）
+  脚本输出：[pg16] 目标库已存在同名表 event_dict_verify_event_feedface：不删除、不覆盖，改用下一个随机名
+  脚本输出：[pg16] 目标库已存在同名表 event_dict_verify_event_feedface：不删除、不覆盖，改用下一个随机名
+  脚本输出：[pg16] 目标库已存在同名表 event_dict_verify_event_feedface：不删除、不覆盖，改用下一个随机名
+  脚本输出：[pg16] FAIL：连续三次生成的临时表名均已被占用，放弃本次验证（未执行任何 DDL）
+  [OK] 遇到既有同名表时退出码非 0 : rc=1
+  [OK] 输出明确说明「已存在同名表」
+  [OK] 既有表仍然存在 : event_dict_verify_event_feedface
+  [OK] 既有表行数仍为 2 : 实际 2
+  [OK] 既有表内容一字不差 : [(1, 'BUYER-PRODUCTION-ROW-A'), (2, 'BUYER-PRODUCTION-ROW-B')]
+[C] 旧固定表名 event_dict_verify_event 是否被正常跑动过：
+  [OK] 正常跑一遍仍 exit 0 : rc=0
+  [OK] 旧固定表名仍在 : event_dict_verify_event
+  [OK] 旧表数据一字不差 : [(1, 'LEGACY-ROW')]
+[safety] 全部安全负向用例通过

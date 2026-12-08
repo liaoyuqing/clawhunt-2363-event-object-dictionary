@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from pg16_verify import TABLE, _first_line, _redact_url, _validate_url  # noqa: E402
+from pg16_verify import TABLE_PREFIX, _first_line, _redact_url, _validate_url  # noqa: E402
 
 PREFIXES = ("event_compute_writer_%", "event_app_role_%", "event_app_login_%")
 
@@ -46,10 +46,11 @@ def _residue(cur) -> list:
     return [row[0] for row in cur.fetchall()]
 
 
-def _table_exists(cur) -> bool:
-    cur.execute("select 1 from pg_tables where schemaname = current_schema() and tablename = %s",
-                (TABLE,))
-    return cur.fetchone() is not None
+def _prefix_tables(cur) -> list:
+    """本模式下所有以验证表前缀开头的表（基线里可能有别人建的表，绝不删除）。"""
+    cur.execute("select tablename from pg_tables where schemaname = current_schema()"
+                " and tablename like %s order by 1", (TABLE_PREFIX + "%",))
+    return [row[0] for row in cur.fetchall()]
 
 
 def _subprocess_url(admin_url: str, role: str, password: str) -> str:
@@ -83,7 +84,9 @@ def main() -> int:
     try:
         conn = psycopg.connect(url, autocommit=True)
         with conn.cursor() as cur:
-            cur.execute("DROP TABLE IF EXISTS " + TABLE)
+            base_tables = _prefix_tables(cur)
+            log("[fault] 起始基线：以 %s 开头的表 %d 个（不删除任何既有表）"
+                % (TABLE_PREFIX, len(base_tables)))
             cur.execute("SELECT rolname FROM pg_roles WHERE rolname LIKE %s", (runner,))
             if cur.fetchone():
                 cur.execute("DROP ROLE IF EXISTS " + runner)
@@ -126,14 +129,17 @@ def main() -> int:
 
         with conn.cursor() as cur:
             left = _residue(cur)
-            table_left = _table_exists(cur)
+            new_tables = sorted(set(_prefix_tables(cur)) - set(base_tables))
             log("[fault] 失败后的残留检查：")
             log("    SELECT rolname FROM pg_roles WHERE rolname LIKE 'event_compute_writer_%' 等三个前缀"
                 + " -> " + str(len(left)) + " 个（期望 0）")
             if left:
                 log("    残留角色：" + ", ".join(left))
-            log("    测试表 %s 是否存在 -> %s（期望 False）" % (TABLE, table_left))
-            if not left and not table_left:
+            log("    以 %s 开头的表新增 %d 个（期望 0；基线 %d 个原样保留）"
+                % (TABLE_PREFIX, len(new_tables), len(base_tables)))
+            if new_tables:
+                log("    新增的表：" + ", ".join(new_tables))
+            if not left and not new_tables:
                 log("[fault] PASS：真实失败已被触发，且异常路径清理干净（角色与表均零残留）")
                 rc = 0
             else:

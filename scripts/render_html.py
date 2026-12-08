@@ -195,7 +195,7 @@ def main() -> int:
     CHECKS.mkdir(parents=True, exist_ok=True)
     for section, (name, _parts) in SECTIONS.items():
         out = CHECKS / name
-        out.write_text(build(section), encoding="utf-8")
+        out.write_text(build(section), encoding="utf-8", newline="\n")
         print("[render_html] 写入 %s" % out.relative_to(ROOT).as_posix())
     return 0
 
