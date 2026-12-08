@@ -192,8 +192,8 @@ def main() -> int:
     try:
         import psycopg
     except ImportError:
-        log("[pg16] 未安装 psycopg，跳过数据库层验证")
-        return 0
+        log("[pg16] 未安装 psycopg，跳过数据库层验证（退出码 2 = SKIP，不当成 PASS）")
+        return 2
 
     failures = []
     conn = psycopg.connect(url, autocommit=True)

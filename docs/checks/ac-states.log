@@ -1,5 +1,5 @@
 # 逐条验收标准对照日志 clawhunt-2363-event-object-dictionary
-# 生成时间（UTC）：2026-12-08T04:19:46.217613+00:00
+# 生成时间（UTC）：2026-12-08T06:04:51.082688+00:00
 # 字段固定为：AC / 判据项 / 期望值 / 实测值 / 证据文件
 
 AC=AC1 | 判据项=活动状态取值个数 | 期望值=6 | 实测值=6 | 证据文件=docs/event-status-enum.md
@@ -44,6 +44,6 @@ AC=边界 | 判据项=跨字段规则条数 | 期望值=登记全部跨字段约
 AC=边界 | 判据项=数据库约束条数 | 期望值=登记 CHECK / 索引 / 触发器 | 实测值=17 | 证据文件=docs/db-constraints.md
 AC=边界 | 判据项=对接点数量 | 期望值=登记依赖其它工单的接口 | 实测值=8 | 证据文件=docs/integration-points.md
 AC=边界 | 判据项=报名状态枚举 | 期望值=7 种报名状态 | 实测值=7 | 证据文件=docs/event-enrollment-status-enum.md
-AC=边界 | 判据项=用例总数 | 期望值=pytest 收集到的用例数 | 实测值=收集到 65 个用例（tests/test_event_dictionary.py: 65） | 证据文件=docs/checks/run-all-*.log
+AC=边界 | 判据项=用例总数 | 期望值=pytest 收集到的用例数 | 实测值=收集到 67 个用例（tests/test_event_dictionary.py: 67） | 证据文件=docs/checks/run-all-*.log
 
 # 共 43 条判据

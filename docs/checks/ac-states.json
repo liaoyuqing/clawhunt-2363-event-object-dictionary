@@ -297,7 +297,7 @@
     "AC": "边界",
     "判据项": "用例总数",
     "期望值": "pytest 收集到的用例数",
-    "实测值": "收集到 65 个用例（tests/test_event_dictionary.py: 65）",
+    "实测值": "收集到 67 个用例（tests/test_event_dictionary.py: 67）",
     "证据文件": "docs/checks/run-all-*.log"
   }
 ]

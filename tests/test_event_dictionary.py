@@ -561,3 +561,58 @@ def test_ext_summary_numbers_are_consistent():
     assert s["event_type_count"] == 5
     assert s["field_total"] == len(DICTIONARY.all_fields())
     assert set(REQUIRED_SYSTEM_COMPUTED_FIELDS) <= set(s["system_computed_fields"])
+
+
+# ---------------------------------------------------------------------------
+# 复跑可用性回归（买方在 Windows 默认代码页 / 仓库内虚拟环境下也能一键复跑）
+# ---------------------------------------------------------------------------
+
+
+def test_ext_requirements_file_is_pure_ascii():
+    """EXT：requirements.txt 必须是纯 ASCII。
+
+    中文 Windows 的默认代码页是 GBK，pip 读取 requirements.txt 时按 locale 解码，
+    文件里只要有一个非 ASCII 字节就会 UnicodeDecodeError（exit 2）——买方一键复跑
+    第一步就挂。这里直接断言字节层面全 ASCII，防止注释被改回中文。
+    """
+    from pathlib import Path
+
+    raw = (Path(__file__).resolve().parents[1] / "requirements.txt").read_bytes()
+    offenders = [i for i, b in enumerate(raw) if b > 0x7F]
+    assert raw, "requirements.txt 不能为空"
+    assert not offenders, "requirements.txt 必须纯 ASCII，非 ASCII 字节偏移：%r" % offenders[:8]
+    text = raw.decode("ascii")
+    assert "pytest" in text, "requirements.txt 必须声明 pytest"
+
+
+def test_ext_forbidden_scan_ignores_dependency_trees_and_catches_markers(tmp_path, monkeypatch):
+    """EXT：禁词扫描只扫交付源码，且真的会命中（不是永远绿）。
+
+    两件事一起验：
+    1) 无 .git 时（买方解包匿名 tarball）回退到白名单目录，第三方依赖目录不被扫，
+       因此把虚拟环境建在仓库里不会扫进 site-packages 造成假失败；
+    2) 白名单目录里塞一个含模板标记词的文件，扫描必须命中——证明扫描没有被改成永远 PASS。
+    """
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "run_all_under_test", str(__import__("pathlib").Path(__file__).resolve().parents[1] / "scripts" / "run_all.py")
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    # 标记词按字符拼接，避免本文件自身命中第 8/8 步的禁词扫描
+    mark_a = "TO" + "DO"
+    mark_b = "place" + "holder"
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "planted.md").write_text("# 负向自测\n" + mark_a + ": 必须被扫出来\n",
+                                                   encoding="utf-8")
+    (tmp_path / "vendor").mkdir()
+    (tmp_path / "vendor" / "x.py").write_text(mark_a + " " + mark_b + "\n", encoding="utf-8")
+    monkeypatch.setattr(mod, "ROOT", tmp_path)
+
+    hits, scanned, mode = mod.scan_forbidden()
+    assert "白名单" in mode, "无 .git 时应回退到白名单模式，实际：%s" % mode
+    assert scanned == 1, "只应扫到白名单目录里的 1 个文本文件，实际 %d" % scanned
+    assert any("planted.md" in h for h in hits), "受控文件里的标记词必须被命中，实际命中：%r" % hits
+    assert not any("vendor" in h for h in hits), "白名单外的依赖目录不能被扫"

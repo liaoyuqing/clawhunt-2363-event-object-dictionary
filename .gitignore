@@ -4,7 +4,12 @@ __pycache__/
 .pytest_cache/
 *.egg-info/
 .venv/
+.venv*/
 venv/
+venv*/
+env/
+**/site-packages/
+**/dist-packages/
 
 # 本地产物
 build/

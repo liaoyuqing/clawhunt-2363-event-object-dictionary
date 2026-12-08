@@ -3,12 +3,12 @@
   extensions: plpgsql 1.0, vector 0.8.7
 [pg16] 清理环境（幂等）：
   本次随机临时角色：
-    compute_writer = event_compute_writer_55a560b0
-    app_role       = event_app_role_55a560b0
-    app_login      = event_app_login_55a560b0
+    compute_writer = event_compute_writer_f7d28802
+    app_role       = event_app_role_f7d28802
+    app_login      = event_app_login_f7d28802
 [pg16] 建表（字典生成的 DDL，含触发器/最小授权；DDL 幂等创建 cw/app）：
   DDL 执行成功（角色 + 表 + 索引 + 触发器 + 授权）
-[pg16] 已创建应用登录角色 event_app_login_55a560b0，并 GRANT event_app_role_55a560b0 TO event_app_login_55a560b0（不授予 event_compute_writer_55a560b0）
+[pg16] 已创建应用登录角色 event_app_login_f7d28802，并 GRANT event_app_role_f7d28802 TO event_app_login_f7d28802（不授予 event_compute_writer_f7d28802）
 [pg16] 授权模型不变量断言（应用侧不得是计算角色成员）：
   app_role 是 compute_writer 成员？ False（期望 False）
   app_login 对 compute_writer 有 USAGE？ False（期望 False）
@@ -25,12 +25,12 @@
   [OK] 应用角色在旧开关为 on 时写 post_event_opportunity_count 被拒绝：system_computed field is read-only: attended_count, onsite_match_request_count, post_event_opportunity_count
 [pg16] [负向-自提权] 应用登录角色先 SET ROLE 应用角色（成员，允许），
   再尝试 SET ROLE 计算角色（非成员，应被拒）：
-  SESSION AUTHORIZATION 后 session_user = event_app_login_55a560b0
+  SESSION AUTHORIZATION 后 session_user = event_app_login_f7d28802
   [OK] 应用登录角色 SET ROLE 应用角色（合法继承） 成功
-  SET ROLE 应用角色后 current_user = event_app_role_55a560b0
-  [OK] 应用角色 SET ROLE 计算角色（自提权） 被拒绝：permission denied to set role "event_compute_writer_55a560b0"
+  SET ROLE 应用角色后 current_user = event_app_role_f7d28802
+  [OK] 应用角色 SET ROLE 计算角色（自提权） 被拒绝：permission denied to set role "event_compute_writer_f7d28802"
   当前有效角色对计算角色的 USAGE = False（期望 False）
-[pg16] [正向] SET ROLE event_compute_writer_55a560b0 后写计算列：
+[pg16] [正向] SET ROLE event_compute_writer_f7d28802 后写计算列：
   [OK] 计算角色写三个计算列 成功
   写入后读回：attended=86 match=34 opportunity=12
 [pg16] [正向] 应用角色写业务字段 title：

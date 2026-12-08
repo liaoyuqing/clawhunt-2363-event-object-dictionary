@@ -36,6 +36,10 @@ Edge/Chrome headless 与 Pillow。二者缺失时，对应步骤**不会静默 P
 python -m pip install -r requirements.txt
 ```
 
+`requirements.txt` 是**纯 ASCII**（无中文注释、无 BOM）：中文 Windows 的默认代码页是 GBK，
+pip 按 locale 解码该文件，文件里只要有一个非 ASCII 字节就会 `UnicodeDecodeError` 直接失败
+（`tests/` 里有专门用例锁死这一点）。
+
 ## 一键复跑
 
 ```bash
@@ -59,7 +63,11 @@ make all          # GNU make（装了 make 即可）
 5. **5/8 渲染 HTML 预览页**（出图用）；
 6. **6/8 无头浏览器出图并校验 PNG**（需 Edge/Chrome + Pillow）；
 7. **7/8 逐条 AC 对照日志**；
-8. **8/8 禁词扫描**。
+8. **8/8 禁词扫描** —— 只扫**交付源码**（有 `.git` 时取 `git ls-files` 的受控文件 +
+未忽略的新增文件；解包 tarball 无 `.git` 时回退到 `scripts/ docs/ tests/ src/ evidence/`
+白名单目录），并跳过任何 `site-packages`/`lib/python`/`.dist-info` 路径，两种模式都会打印
+实际扫描的文件数。因此把虚拟环境建在仓库内（哪怕名字不叫 `.venv`、不在忽略表里）也不会
+扫进第三方依赖造成假失败。
 
 可选步骤缺依赖时一律显式标记 `SKIP`（并打印 `WARN`），**绝不当成静默 PASS**；
 只有真正的执行失败才记 `FAIL`。未设置 `PG16_URL` 时 4/8 数据库层验证 `SKIP`；
@@ -102,7 +110,7 @@ src/event_dict/
   sql.py         由字典生成 PostgreSQL DDL（含计算列只读触发器）
   exporter.py    导出 JSON / Markdown / CSV
 tests/
-  test_event_dictionary.py   62 个用例，按 AC1 / AC2 / AC3 / 边界分组命名
+  test_event_dictionary.py   67 个用例，按 AC1 / AC2 / AC3 / 边界分组命名
 scripts/
   run_all.py        一键复跑入口
   gen_all.py        生成导出物 + 一致性校验

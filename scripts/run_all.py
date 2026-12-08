@@ -108,15 +108,59 @@ def run_step(title: str, argv, env=None) -> tuple:
     return ok, proc.stdout, proc.returncode
 
 
-def scan_forbidden() -> tuple:
-    """扫描仓库内文本文件里的禁词，返回 (命中列表, 扫描文件数)。"""
-    hits = []
-    scanned = 0
-    skip_dirs = {".git", "__pycache__", ".pytest_cache", ".venv", "venv", "node_modules"}
+SCAN_MODE_GIT = "git ls-files（受版本控制 + 未忽略的新增文件）"
+SCAN_MODE_WHITELIST = "白名单回退（无 .git）"
+WHITELIST_DIRS = ("scripts", "docs", "tests", "src", "evidence", ".github")
+EXCLUDE_PARTS = {"site-packages", "dist-packages", "node_modules", "__pycache__",
+                 ".git", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".venv", "venv", "env"}
+EXCLUDE_FRAGMENTS = (".dist-info", ".egg-info")
+
+
+def _scan_candidates() -> tuple:
+    """返回 (候选文件列表, 模式说明)。
+
+    有 .git 时只取「受版本控制的文件 + 未忽略的新增文件」——虚拟环境与构建产物无论叫
+    什么名字都不会被扫到；无 .git（买方解包匿名 tarball）时回退到显式白名单目录，并跳过
+    任何第三方依赖路径。两种模式都不靠「目录名黑名单」猜测，因此把虚拟环境建在仓库里、
+    且名字不在旧表里（例如 .venv-a0），也不会扫进 site-packages 造成假失败。
+    """
+    if (ROOT / ".git").exists():
+        cmd = ["git", "-C", str(ROOT), "ls-files", "-z",
+               "--cached", "--others", "--exclude-standard"]
+        try:
+            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            if proc.returncode == 0:
+                names = [n.decode("utf-8", "replace") for n in proc.stdout.split(b"\0") if n]
+                return [(ROOT / n) for n in names], SCAN_MODE_GIT
+        except OSError:
+            pass  # git 不可用时继续走白名单回退，而不是整体失败
+    cands = []
     for path in ROOT.rglob("*"):
         if not path.is_file():
             continue
-        if any(part in skip_dirs for part in path.parts):
+        rel = path.relative_to(ROOT)
+        if len(rel.parts) > 1 and rel.parts[0] not in WHITELIST_DIRS:
+            continue
+        cands.append(path)
+    return cands, SCAN_MODE_WHITELIST
+
+
+def scan_forbidden() -> tuple:
+    """扫描仓库内文本文件里的禁词，返回 (命中列表, 扫描文件数, 扫描模式)。"""
+    hits = []
+    scanned = 0
+    cands, mode = _scan_candidates()
+    for path in cands:
+        if not path.is_file():
+            continue
+        try:
+            rel = path.relative_to(ROOT)
+        except ValueError:
+            continue
+        posix = rel.as_posix()
+        if any(part in EXCLUDE_PARTS for part in rel.parts):
+            continue
+        if any(frag in posix for frag in EXCLUDE_FRAGMENTS):
             continue
         if path.suffix.lower() not in TEXT_SUFFIXES:
             continue
@@ -127,9 +171,8 @@ def scan_forbidden() -> tuple:
             continue
         for pattern, label in FORBIDDEN_PATTERNS:
             for m in re.finditer(pattern, text, re.IGNORECASE):
-                rel = path.relative_to(ROOT).as_posix()
-                hits.append("%s [%s] line %d" % (rel, label, text[:m.start()].count("\n") + 1))
-    return hits, scanned
+                hits.append("%s [%s] line %d" % (posix, label, text[:m.start()].count("\n") + 1))
+    return hits, scanned, mode
 
 
 def _capture(argv, env=None) -> str:
@@ -184,24 +227,26 @@ def main() -> int:
         """记录一步结果；status 取 PASS / FAIL / SKIP，只有 FAIL 影响总体成败。"""
         steps.append((name, status, out))
 
-    def run_opt(title: str, name: str, argv) -> None:
+    def run_opt(title: str, name: str, argv, env=None) -> tuple:
         """跑一个可选步骤：依赖缺失（脚本退出码 2）或无法启动时显式 SKIP（打印 WARN），
         绝不当成静默 PASS；只有真正的执行失败（退出码 1）才记 FAIL。"""
         try:
-            ok, out, rc = run_step(title, argv)
+            ok, out, rc = run_step(title, argv, env=env)
         except OSError as exc:
             out = ("[run_all] WARN 无法启动 %r：%s —— 本步 SKIP（不算失败，但也不计为 PASS）\n"
                    % (py, exc))
             print("\n" + out, end="", flush=True)
             record(name, "SKIP", out)
-            return
+            return "SKIP", out
         if rc == 2:
             print("[run_all] WARN 依赖缺失，本步 SKIP（脚本退出码 2）", flush=True)
             record(name, "SKIP", out)
-        elif ok:
+            return "SKIP", out
+        if ok:
             record(name, "PASS", out)
-        else:
-            record(name, "FAIL", out)
+            return "PASS", out
+        record(name, "FAIL", out)
+        return "FAIL", out
 
     ok, out, _rc = run_step("步骤 1/8：单元测试（AC1 / AC2 / AC3 逐条用例）",
                             [py, "-m", "pytest", "-v", "--tb=short"])
@@ -215,12 +260,12 @@ def main() -> int:
 
     env = dict(os.environ)
     if env.get("PG16_URL"):
-        ok, out, _rc = run_step("步骤 4/8：PostgreSQL 16 数据库层验证（AC2 强制点）",
-                                [py, "scripts/pg16_verify.py"], env=env)
-        record("步骤 4/8 数据库层验证", "PASS" if ok else "FAIL", out)
-        # 数据库层证据与本次复跑逐字同源（清洗本机路径后落 docs/checks/）
-        (CHECKS / "pg16-verify.log").write_text(scrub_host_paths(out), encoding="utf-8")
-        print("[run_all] docs/checks/pg16-verify.log 已按本次真实输出刷新", flush=True)
+        status, out = run_opt("步骤 4/8：PostgreSQL 16 数据库层验证（AC2 强制点）", "步骤 4/8 数据库层验证",
+                              [py, "scripts/pg16_verify.py"], env=env)
+        if status == "PASS":
+            # 数据库层证据与本次复跑逐字同源（清洗本机路径后落 docs/checks/）
+            (CHECKS / "pg16-verify.log").write_text(scrub_host_paths(out), encoding="utf-8")
+            print("[run_all] docs/checks/pg16-verify.log 已按本次真实输出刷新", flush=True)
     else:
         out = "[run_all] 未设置 PG16_URL，跳过数据库层验证（SKIP，不算失败）\n"
         print("\n" + out, end="", flush=True)
@@ -239,19 +284,21 @@ def main() -> int:
     run_opt("步骤 7/8：生成逐条 AC 对照日志", "步骤 7/8 AC 对照日志",
             [py, "scripts/gen_ac_states.py"])
 
-    hits, scanned = scan_forbidden()
+    hits, scanned, scan_mode = scan_forbidden()
     print("\n" + "=" * 78, flush=True)
-    print("[run_all] 步骤 8/8：禁词扫描（扫描 %d 个文本文件）" % scanned, flush=True)
+    print("[run_all] 步骤 8/8：禁词扫描（扫描 %d 个文本文件；模式：%s）" % (scanned, scan_mode), flush=True)
     print("=" * 78, flush=True)
     if hits:
         for h in hits:
             print("  [HIT] " + h, flush=True)
-        print("[run_all] -> FAIL（命中 %d 处）" % len(hits), flush=True)
+        print("[run_all] -> FAIL（命中 %d 处；扫描 %d 个文件，模式：%s）" % (len(hits), scanned, scan_mode),
+              flush=True)
         record("步骤 8/8 禁词扫描", "FAIL", "\n".join(hits))
     else:
         print("[run_all] 未命中任何禁词", flush=True)
         print("[run_all] -> PASS", flush=True)
-        record("步骤 8/8 禁词扫描", "PASS", "未命中任何禁词（扫描 %d 个文本文件）" % scanned)
+        record("步骤 8/8 禁词扫描", "PASS",
+               "未命中任何禁词（扫描 %d 个文本文件；模式：%s）" % (scanned, scan_mode))
 
     all_ok = all(status != "FAIL" for _n, status, _o in steps)
 
