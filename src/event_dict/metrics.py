@@ -70,6 +70,9 @@ class MetricEngine:
         return out
 
     # ── 强制点：人工写入被拒绝 ───────────────────────────────────────
+    # 本引擎负责「API 层」强制点：任何人工传入计算字段的值直接拒绝。
+    # 「数据库层」强制点见 src/event_dict/sql.py：只有 event_compute_writer
+    # 角色成员可写计算列，触发器用 pg_has_role 判定，与应用会话参数无关。
     def apply_computed_metrics(self, event_id: str, payload: Dict[str, object]) -> Dict[str, int]:
         """把系统计算结果写回载荷。
 

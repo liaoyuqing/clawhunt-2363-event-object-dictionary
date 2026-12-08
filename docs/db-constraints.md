@@ -18,4 +18,4 @@
 | `IDX event_org_type_start` | `CREATE INDEX ON event (org_id, event_type, starts_at)` |
 | `IDX event_site_unit_time` | `CREATE INDEX ON event (site_unit_id, starts_at, ends_at)` |
 | `IDX event_topic_tags_gin` | `CREATE INDEX ON event USING GIN (topic_tags)` |
-| `TRG event_reject_manual_metric_write` | `CREATE TRIGGER ... 在应用角色 UPDATE 计算列时 RAISE EXCEPTION 'system_computed field is read-only'` |
+| `TRG event_reject_manual_metric_write` | `CREATE TRIGGER ... 当非 event_compute_writer 成员（pg_has_role(current_user,...,'USAGE') 为假）UPDATE 计算列时 RAISE EXCEPTION 'system_computed field is read-only'` |

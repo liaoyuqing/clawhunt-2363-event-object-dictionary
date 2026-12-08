@@ -220,6 +220,52 @@ def test_ac2_database_trigger_blocks_manual_write():
         assert col in ddl
 
 
+def test_ac2_trigger_uses_role_not_session_flag():
+    """AC2：触发器用角色隶属（pg_has_role）判定，不含任何会话开关。"""
+    ddl = render_full_ddl()
+    assert "pg_has_role(current_user" in ddl
+    assert "event_compute_writer" in ddl
+    # 不再出现旧版的会话级开关
+    assert "allow_computed_write" not in ddl
+    assert "current_setting" not in ddl
+
+
+def test_ac2_ddl_declares_two_nologin_roles():
+    """AC2：DDL 声明两个 NOLOGIN 角色：计算任务专用与应用连接专用。"""
+    ddl = render_full_ddl()
+    assert "CREATE ROLE event_compute_writer NOLOGIN" in ddl
+    assert "CREATE ROLE event_app_role NOLOGIN" in ddl
+    # 幂等：用 NOT EXISTS 守卫
+    assert "IF NOT EXISTS (SELECT 1 FROM pg_roles" in ddl
+
+
+def test_ac2_ddl_grants_app_role_no_update_on_computed_columns():
+    """AC2：应用角色对计算列无 UPDATE 权限（列级最小授权）。"""
+    ddl = render_full_ddl()
+    assert "GRANT SELECT, INSERT ON event TO event_app_role;" in ddl
+    # 应用角色的 UPDATE 授权里不得包含三个计算列
+    update_line = [ln for ln in ddl.splitlines()
+                   if ln.startswith("GRANT UPDATE (") and "event_app_role" in ln][0]
+    for col in REQUIRED_SYSTEM_COMPUTED_FIELDS:
+        assert '"%s"' % col not in update_line
+
+
+def test_ac2_ddl_grants_compute_role_full_update():
+    """AC2：计算任务角色被授予整表 UPDATE（含计算列）。"""
+    ddl = render_full_ddl()
+    assert "GRANT SELECT, INSERT, UPDATE, DELETE ON event TO event_compute_writer;" in ddl
+
+
+def test_ac2_no_session_flag_anywhere_in_source():
+    """AC2：整个包源码里不再存在旧版会话开关的痕迹。"""
+    import event_dict.sql as sqlmod
+    import event_dict.metrics as metrics_mod
+    for mod in (sqlmod, metrics_mod):
+        src = open(mod.__file__, encoding="utf-8").read()
+        assert "allow_computed_write" not in src
+        assert "SET LOCAL" not in src
+
+
 def test_ac2_json_export_declares_system_computed():
     """AC2：JSON 导出里三个指标带 manual_write 声明。"""
     import json

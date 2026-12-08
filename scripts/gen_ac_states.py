@@ -112,10 +112,19 @@ def main() -> int:
         add("AC2", "%s 计算口径" % f.label, "登记 source_object + metric_expr + 强制点",
             "已登记：" + (DICTIONARY.metric(name).metric_expr[:60] + "…"),
             "docs/system-computed-fields.md")
-    add("AC2", "数据库层强制点", "人工 UPDATE 计算列被触发器拒绝",
+    add("AC2", "数据库层强制点（触发器）", "人工 UPDATE 计算列被触发器拒绝",
         "已验证（PostgreSQL 16）：system_computed field is read-only",
         "docs/checks/pg16-verify.log")
-    add("AC2", "系统计算任务可写入", "SET LOCAL 开关后写入成功",
+    add("AC2", "数据库层强制点（列权限）", "应用角色裸写计算列在权限层被拒",
+        "已验证：permission denied for table",
+        "docs/checks/pg16-verify.log")
+    add("AC2", "应用角色自行开启旧会话开关", "SET event.allow_computed_write='on' 后写计算列仍被拒",
+        "已验证（最坏误配模拟）：system_computed field is read-only",
+        "docs/checks/pg16-verify.log")
+    add("AC2", "角色强制判定方式", "触发器用 pg_has_role(current_user,'event_compute_writer','USAGE') 判定，非会话开关",
+        "已验证：DDL 内 pg_has_role 生效、源码无 allow_computed_write/SET LOCAL",
+        "export/event-schema.sql")
+    add("AC2", "系统计算任务可写入", "SET ROLE event_compute_writer 后写入成功",
         "已验证：attended=86 match=34 opportunity=12",
         "docs/checks/pg16-verify.log")
     add("AC2", "到场人数实测值", "按 86 条有效签到记录算出 86",

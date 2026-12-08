@@ -59,11 +59,11 @@ code { font-family: Consolas, "Courier New", monospace; background: #f2f4f7; pad
 </tbody></table>
 <h2>系统计算字段清单（不可手填）</h2>
 <table><thead><tr><th>字段</th><th>名称</th><th>来源对象</th><th>是否可人工填写</th><th>强制点</th></tr></thead><tbody>
-<tr><td><code>attended_count</code></td><td>到场人数</td><td>checkin_record（签到记录）</td><td><span class="badge sc">不允许</span></td><td class="mono">① API 层：活动更新接口对这三个字段做白名单剥离并返回 422；② 数据库层：写权限只在系统计算任务使用的数据库角色上开放，应用角色仅有 SELECT；③ 触发器层：应用角色 UPDATE 该三列时由触发器抛错阻断。</td></tr>
-<tr><td><code>onsite_match_request_count</code></td><td>现场对接请求数</td><td>match_request（资源对接请求）</td><td><span class="badge sc">不允许</span></td><td class="mono">① API 层：活动更新接口对这三个字段做白名单剥离并返回 422；② 数据库层：写权限只在系统计算任务使用的数据库角色上开放，应用角色仅有 SELECT；③ 触发器层：应用角色 UPDATE 该三列时由触发器抛错阻断。</td></tr>
-<tr><td><code>post_event_opportunity_count</code></td><td>会后商机数</td><td>opportunity（CRM 商机）</td><td><span class="badge sc">不允许</span></td><td class="mono">① API 层：活动更新接口对这三个字段做白名单剥离并返回 422；② 数据库层：写权限只在系统计算任务使用的数据库角色上开放，应用角色仅有 SELECT；③ 触发器层：应用角色 UPDATE 该三列时由触发器抛错阻断。</td></tr>
-<tr><td><code>registration_count</code></td><td>报名人数</td><td>enrollment（报名记录）</td><td><span class="badge sc">不允许</span></td><td class="mono">① API 层白名单剥离；② 数据库层应用角色只读；③ 触发器层阻断。</td></tr>
-<tr><td><code>waitlist_count</code></td><td>候补人数</td><td>enrollment（报名记录）</td><td><span class="badge sc">不允许</span></td><td class="mono">① API 层白名单剥离；② 数据库层应用角色只读；③ 触发器层阻断。</td></tr>
+<tr><td><code>attended_count</code></td><td>到场人数</td><td>checkin_record（签到记录）</td><td><span class="badge sc">不允许</span></td><td class="mono">① API 层：活动更新接口对这三个字段做白名单剥离并返回 422；② 数据库层（角色强制）：只有 event_compute_writer 角色成员可 UPDATE 计算列，应用角色 event_app_role 对计算列只有 SELECT、无 UPDATE 权限；③ 触发器层：非 event_compute_writer 成员 UPDATE 该三列时由触发器抛错阻断，判定用 pg_has_ro</td></tr>
+<tr><td><code>onsite_match_request_count</code></td><td>现场对接请求数</td><td>match_request（资源对接请求）</td><td><span class="badge sc">不允许</span></td><td class="mono">① API 层：活动更新接口对这三个字段做白名单剥离并返回 422；② 数据库层（角色强制）：只有 event_compute_writer 角色成员可 UPDATE 计算列，应用角色 event_app_role 对计算列只有 SELECT、无 UPDATE 权限；③ 触发器层：非 event_compute_writer 成员 UPDATE 该三列时由触发器抛错阻断，判定用 pg_has_ro</td></tr>
+<tr><td><code>post_event_opportunity_count</code></td><td>会后商机数</td><td>opportunity（CRM 商机）</td><td><span class="badge sc">不允许</span></td><td class="mono">① API 层：活动更新接口对这三个字段做白名单剥离并返回 422；② 数据库层（角色强制）：只有 event_compute_writer 角色成员可 UPDATE 计算列，应用角色 event_app_role 对计算列只有 SELECT、无 UPDATE 权限；③ 触发器层：非 event_compute_writer 成员 UPDATE 该三列时由触发器抛错阻断，判定用 pg_has_ro</td></tr>
+<tr><td><code>registration_count</code></td><td>报名人数</td><td>enrollment（报名记录）</td><td><span class="badge sc">不允许</span></td><td class="mono">① API 层白名单剥离；② 数据库层仅 event_compute_writer 成员可写；③ 触发器层以 pg_has_role 判定，非成员写入即报错。</td></tr>
+<tr><td><code>waitlist_count</code></td><td>候补人数</td><td>enrollment（报名记录）</td><td><span class="badge sc">不允许</span></td><td class="mono">① API 层白名单剥离；② 数据库层仅 event_compute_writer 成员可写；③ 触发器层以 pg_has_role 判定，非成员写入即报错。</td></tr>
 </tbody></table>
 <h2>字段属性总表</h2>
 <table><thead><tr>

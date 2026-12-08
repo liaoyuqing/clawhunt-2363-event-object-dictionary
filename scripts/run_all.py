@@ -61,6 +61,22 @@ FORBIDDEN_PATTERNS = [
 TEXT_SUFFIXES = {".py", ".md", ".json", ".sql", ".txt", ".csv", ".ini", ".yml", ".yaml", ".cfg", ".toml"}
 
 
+def scrub_host_paths(text: str) -> str:
+    """把日志里的本机绝对路径替换成中性标记，避免本机路径进入仓库证据文件。"""
+    if not text:
+        return text
+    # 1) python 解释器绝对路径 -> python
+    text = re.sub(r'(?<![A-Za-z0-9_])[A-Za-z]:[\\/][^\s"\x27<>|]*?python(?:\.exe)?', "python", text, flags=re.IGNORECASE)
+    # 2) 仓库根绝对路径（正/反斜杠两种写法）-> .
+    root_variants = {str(ROOT), str(ROOT).replace("\\", "/"), str(ROOT).replace("/", "\\")}
+    for rv in sorted(root_variants, key=len, reverse=True):
+        if rv:
+            text = text.replace(rv, ".")
+    # 3) 兜底：清理剩下的盘符绝对路径片段
+    text = re.sub(r'(?<![A-Za-z0-9_])[A-Za-z]:[\\/][^\s"\x27<>|]+', "<host-path>", text)
+    return text
+
+
 def run_step(title: str, argv, env=None) -> tuple:
     """跑一个步骤，返回 (是否成功, 输出文本)。"""
     print("\n" + "=" * 78, flush=True)
@@ -108,6 +124,43 @@ def scan_forbidden() -> tuple:
                 rel = path.relative_to(ROOT).as_posix()
                 hits.append("%s [%s] line %d" % (rel, label, text[:m.start()].count("\n") + 1))
     return hits, scanned
+
+
+def _capture(argv, env=None) -> str:
+    """跑一条命令并返回合并后的输出文本（用于落 evidence/）。"""
+    child_env = dict(env or os.environ)
+    child_env["PYTHONIOENCODING"] = "utf-8"
+    child_env["PYTHONUTF8"] = "1"
+    try:
+        proc = subprocess.run(
+            [str(a) for a in argv], cwd=str(ROOT), env=child_env,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace",
+        )
+        return proc.stdout
+    except Exception as exc:  # noqa: BLE001
+        return "[evidence] 采集失败：%s\n" % exc
+
+
+def _sync_evidence(py: str) -> None:
+    """把各步的最新真实输出写到 evidence/，与本次复跑逐字同源。"""
+    ev = ROOT / "evidence"
+    ev.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ)
+    jobs = [
+        ("pytest.log", [py, "-m", "pytest", "-v", "--tb=short"]),
+        ("gen-all.log", [py, "scripts/gen_all.py"]),
+        ("gen-all-check.log", [py, "scripts/gen_all.py", "--check"]),
+        ("screenshot.log", [py, "scripts/screenshot.py"]),
+        ("ac-states.log", [py, "scripts/gen_ac_states.py"]),
+    ]
+    for name, argv in jobs:
+        (ev / name).write_text(scrub_host_paths(_capture(argv, env)), encoding="utf-8")
+    if env.get("PG16_URL"):
+        (ev / "pg16-verify.log").write_text(
+            scrub_host_paths(_capture([py, "scripts/pg16_verify.py"], env)), encoding="utf-8")
+    print("[run_all] evidence/ 已同步 %d 份日志" % (len(jobs) + (1 if env.get("PG16_URL") else 0)),
+          flush=True)
 
 
 def main() -> int:
@@ -177,6 +230,9 @@ def main() -> int:
     print("[run_all] 总体：%s" % ("PASS" if all_ok else "FAIL"), flush=True)
     print("=" * 78, flush=True)
 
+    # 把各步最新输出同步到 evidence/，保证证据与本次复跑同源（不再手工维护）
+    _sync_evidence(py)
+
     if not args.no_log:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         log_path = CHECKS / ("run-all-%s.log" % stamp)
@@ -188,7 +244,7 @@ def main() -> int:
                 fh.write("\n" + "#" * 78 + "\n")
                 fh.write("# %s -> %s\n" % (name, "PASS" if ok else "FAIL"))
                 fh.write("#" * 78 + "\n")
-                fh.write(out)
+                fh.write(scrub_host_paths(out))
                 if not out.endswith("\n"):
                     fh.write("\n")
             fh.write("\n# 总体结果：%s\n" % ("PASS" if all_ok else "FAIL"))

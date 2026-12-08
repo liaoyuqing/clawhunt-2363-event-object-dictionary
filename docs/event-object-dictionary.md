@@ -108,9 +108,10 @@ cancelled        → （终态，不可流转）
 **人工填写一律被拒绝**，强制点分三层：
 
 1. **API 层**：活动更新接口对这三个字段做白名单剥离并返回 422；
-2. **数据库层**：写权限只在系统计算任务使用的数据库角色上开放，应用角色仅有 SELECT；
-3. **触发器层**：应用角色 UPDATE 这三列时由触发器抛错阻断
-   （`system_computed field is read-only`）。
+2. **列权限层**：应用连接角色 `event_app_role` 对三个计算列只有 SELECT、无 UPDATE 权限；
+3. **触发器层**：`BEFORE UPDATE` 触发器用 `pg_has_role(current_user, 'event_compute_writer', 'USAGE')`
+   判定，非计算任务成员改动计算列即抛错（`system_computed field is read-only`）。
+   这是**角色强制**而非会话开关——应用角色即使自行 SET 任何会话参数也拿不到成员资格。
 
 | 字段 | 中文名 | 数据来源 | 计算口径 |
 |---|---|---|---|

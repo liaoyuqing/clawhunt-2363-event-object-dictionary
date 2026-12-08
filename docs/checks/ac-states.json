@@ -127,15 +127,36 @@
   },
   {
     "AC": "AC2",
-    "判据项": "数据库层强制点",
+    "判据项": "数据库层强制点（触发器）",
     "期望值": "人工 UPDATE 计算列被触发器拒绝",
     "实测值": "已验证（PostgreSQL 16）：system_computed field is read-only",
     "证据文件": "docs/checks/pg16-verify.log"
   },
   {
     "AC": "AC2",
+    "判据项": "数据库层强制点（列权限）",
+    "期望值": "应用角色裸写计算列在权限层被拒",
+    "实测值": "已验证：permission denied for table",
+    "证据文件": "docs/checks/pg16-verify.log"
+  },
+  {
+    "AC": "AC2",
+    "判据项": "应用角色自行开启旧会话开关",
+    "期望值": "SET event.allow_computed_write='on' 后写计算列仍被拒",
+    "实测值": "已验证（最坏误配模拟）：system_computed field is read-only",
+    "证据文件": "docs/checks/pg16-verify.log"
+  },
+  {
+    "AC": "AC2",
+    "判据项": "角色强制判定方式",
+    "期望值": "触发器用 pg_has_role(current_user,'event_compute_writer','USAGE') 判定，非会话开关",
+    "实测值": "已验证：DDL 内 pg_has_role 生效、源码无 allow_computed_write/SET LOCAL",
+    "证据文件": "export/event-schema.sql"
+  },
+  {
+    "AC": "AC2",
     "判据项": "系统计算任务可写入",
-    "期望值": "SET LOCAL 开关后写入成功",
+    "期望值": "SET ROLE event_compute_writer 后写入成功",
     "实测值": "已验证：attended=86 match=34 opportunity=12",
     "证据文件": "docs/checks/pg16-verify.log"
   },
@@ -255,7 +276,7 @@
     "AC": "边界",
     "判据项": "用例总数",
     "期望值": "pytest 收集到的用例数",
-    "实测值": "收集到 57 个用例（tests/test_event_dictionary.py: 57）",
+    "实测值": "收集到 62 个用例（tests/test_event_dictionary.py: 62）",
     "证据文件": "docs/checks/run-all-*.log"
   }
 ]

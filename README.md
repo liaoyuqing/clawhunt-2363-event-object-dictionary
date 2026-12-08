@@ -85,7 +85,7 @@ src/event_dict/
   sql.py         由字典生成 PostgreSQL DDL（含计算列只读触发器）
   exporter.py    导出 JSON / Markdown / CSV
 tests/
-  test_event_dictionary.py   57 个用例，按 AC1 / AC2 / AC3 / 边界分组命名
+  test_event_dictionary.py   62 个用例，按 AC1 / AC2 / AC3 / 边界分组命名
 scripts/
   run_all.py        一键复跑入口
   gen_all.py        生成导出物 + 一致性校验
@@ -116,10 +116,11 @@ docs/checks/        证据：复跑日志、逐条 AC 对照日志
 - 写策略一律 `system_computed`；
 - 登记来源对象、计算口径 SQL、重算触发时机、对账兜底方式；
 - 强制点三层：**API 层**（校验器对人工填写抛 `WritingSystemComputedFieldError`）、
-  **数据库层**（触发器拦人工 UPDATE，计算任务用会话开关放行）、
-  **应用角色权限层**（数据库角色只读）。
+  **列权限层**（应用角色 `event_app_role` 对计算列只有 SELECT、无 UPDATE 权限）、
+  **触发器层**（非 `event_compute_writer` 成员 UPDATE 计算列时由触发器报
+  `system_computed field is read-only`）。三层都不是会话级开关，见下节「安全控制」。
 - 判据命令：`python -m pytest -k "ac2" -v`；数据库层见 `python scripts/pg16_verify.py`
-- 证据：`docs/system-computed-fields.md`、`evidence/pg16-verify.log`
+- 证据：`docs/system-computed-fields.md`、`docs/security-roles.md`、`evidence/pg16-verify.log`
 
 ### AC3 字段属性完整
 
@@ -129,6 +130,30 @@ owner_module、notes。字典完整性自检（`check_dictionary_integrity()`）
 
 - 判据命令：`python -m pytest -k "ac3" -v`
 - 证据：`export/event-field-table.md`、`export/event-field-table.csv`
+
+## 安全控制（角色强制，非会话开关）
+
+系统计算字段（到场人数、现场对接请求数、会后商机数等）**只允许系统计算任务写入**，
+任何人工/应用请求都写不进去。这道防线落在数据库引擎的角色上，而不是某个可以被
+应用会话自行打开的开关：
+
+- **两个专用角色**（DDL 幂等创建）：`event_compute_writer`——系统计算任务专用；
+  `event_app_role`——应用连接专用。两者都是 `NOLOGIN`，不能直接登录。
+- **登录角色继承**：部署时由 DBA 把 `event_app_role` 授予真实的应用登录角色，
+  **绝不授予 `event_compute_writer`**：
+  `GRANT event_app_role TO <应用登录角色>;`
+- **触发器判定**：`BEFORE UPDATE` 触发器用
+  `pg_has_role(current_user, 'event_compute_writer', 'USAGE')` 判断当前有效角色是否为
+  计算任务成员；是则放行，否则若三个计算列任一被改动就 `RAISE EXCEPTION`。
+  `current_user` 反映 `SET ROLE` 后的有效角色，`pg_has_role` 是数据库引擎级的角色隶属
+  检查——**应用角色即使自己 `SET` 任何会话参数（例如旧版用过的自定义 GUC）也无法获得
+  成员资格**，因此不存在旧方案「会话开关被打开即绕过」的竞态与提权面。
+- **列级授权再加一层**：应用角色对三个计算列只有 `SELECT`，没有 `UPDATE`；
+  裸写会在权限层直接被拒（`permission denied`）。
+- **负向用例实证**：`scripts/pg16_verify.py` 在真实 PostgreSQL 16 上验证——
+  应用角色先 `SET event.allow_computed_write = 'on'`（模拟旧开关被打开）再 UPDATE 计算列，
+  **仍然被拒**；`SET ROLE event_compute_writer` 后写入成功；应用角色写业务字段 `title` 成功。
+  输出见 `docs/checks/pg16-verify.log`。
 
 ## 与其它工单的接口
 

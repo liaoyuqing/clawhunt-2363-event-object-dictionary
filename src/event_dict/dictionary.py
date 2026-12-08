@@ -861,8 +861,11 @@ METRICS = [
         manual_write="不允许。字段写策略为 system_computed；"
         "写入路径仅保留系统内部计算任务，人工录入请求一律拒绝。",
         enforce_point="① API 层：活动更新接口对这三个字段做白名单剥离并返回 422；"
-        "② 数据库层：写权限只在系统计算任务使用的数据库角色上开放，应用角色仅有 SELECT；"
-        "③ 触发器层：应用角色 UPDATE 该三列时由触发器抛错阻断。",
+        "② 数据库层（角色强制）：只有 event_compute_writer 角色成员可 UPDATE 计算列，"
+        "应用角色 event_app_role 对计算列只有 SELECT、无 UPDATE 权限；"
+        "③ 触发器层：非 event_compute_writer 成员 UPDATE 该三列时由触发器抛错阻断，"
+        "判定用 pg_has_role(current_user, event_compute_writer, USAGE)，"
+        "应用角色即使自行 SET 任何会话参数也无法绕过。",
         notes="验收标准 2 对应字段之一。",
     ),
     MetricRule(
@@ -876,8 +879,11 @@ METRICS = [
         manual_write="不允许。字段写策略为 system_computed；"
         "写入路径仅保留系统内部计算任务，人工录入请求一律拒绝。",
         enforce_point="① API 层：活动更新接口对这三个字段做白名单剥离并返回 422；"
-        "② 数据库层：写权限只在系统计算任务使用的数据库角色上开放，应用角色仅有 SELECT；"
-        "③ 触发器层：应用角色 UPDATE 该三列时由触发器抛错阻断。",
+        "② 数据库层（角色强制）：只有 event_compute_writer 角色成员可 UPDATE 计算列，"
+        "应用角色 event_app_role 对计算列只有 SELECT、无 UPDATE 权限；"
+        "③ 触发器层：非 event_compute_writer 成员 UPDATE 该三列时由触发器抛错阻断，"
+        "判定用 pg_has_role(current_user, event_compute_writer, USAGE)，"
+        "应用角色即使自行 SET 任何会话参数也无法绕过。",
         notes="验收标准 2 对应字段之二。",
     ),
     MetricRule(
@@ -892,8 +898,11 @@ METRICS = [
         manual_write="不允许。字段写策略为 system_computed；"
         "写入路径仅保留系统内部计算任务，人工录入请求一律拒绝。",
         enforce_point="① API 层：活动更新接口对这三个字段做白名单剥离并返回 422；"
-        "② 数据库层：写权限只在系统计算任务使用的数据库角色上开放，应用角色仅有 SELECT；"
-        "③ 触发器层：应用角色 UPDATE 该三列时由触发器抛错阻断。",
+        "② 数据库层（角色强制）：只有 event_compute_writer 角色成员可 UPDATE 计算列，"
+        "应用角色 event_app_role 对计算列只有 SELECT、无 UPDATE 权限；"
+        "③ 触发器层：非 event_compute_writer 成员 UPDATE 该三列时由触发器抛错阻断，"
+        "判定用 pg_has_role(current_user, event_compute_writer, USAGE)，"
+        "应用角色即使自行 SET 任何会话参数也无法绕过。",
         notes="验收标准 2 对应字段之三。",
     ),
     MetricRule(
@@ -905,7 +914,8 @@ METRICS = [
         trigger="报名状态变更后增量刷新",
         reconcile="定时任务按上述 SQL 全量重算并覆盖字段值",
         manual_write="不允许（system_computed）",
-        enforce_point="① API 层白名单剥离；② 数据库层应用角色只读；③ 触发器层阻断。",
+        enforce_point="① API 层白名单剥离；② 数据库层仅 event_compute_writer 成员可写；"
+        "③ 触发器层以 pg_has_role 判定，非成员写入即报错。",
         notes="容量校验依赖该值，必须与报名表一致。",
     ),
     MetricRule(
@@ -917,7 +927,8 @@ METRICS = [
         trigger="报名状态变更后增量刷新",
         reconcile="定时任务按上述 SQL 全量重算并覆盖字段值",
         manual_write="不允许（system_computed）",
-        enforce_point="① API 层白名单剥离；② 数据库层应用角色只读；③ 触发器层阻断。",
+        enforce_point="① API 层白名单剥离；② 数据库层仅 event_compute_writer 成员可写；"
+        "③ 触发器层以 pg_has_role 判定，非成员写入即报错。",
         notes="allow_waitlist=false 时恒为 0。",
     ),
 ]
@@ -1040,7 +1051,8 @@ DB_CONSTRAINTS = [
     ("IDX event_site_unit_time", "CREATE INDEX ON event (site_unit_id, starts_at, ends_at)"),
     ("IDX event_topic_tags_gin", "CREATE INDEX ON event USING GIN (topic_tags)"),
     ("TRG event_reject_manual_metric_write",
-     "CREATE TRIGGER ... 在应用角色 UPDATE 计算列时 RAISE EXCEPTION 'system_computed field is read-only'"),
+     "CREATE TRIGGER ... 当非 event_compute_writer 成员（pg_has_role(current_user,...,'USAGE') 为假）"
+     "UPDATE 计算列时 RAISE EXCEPTION 'system_computed field is read-only'"),
 ]
 
 
